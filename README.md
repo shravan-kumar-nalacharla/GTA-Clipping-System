@@ -1,0 +1,60 @@
+# GTA Clipping Studio
+
+A local video editor for turning videos and VODs into captioned 9:16 clips. Follow the project from source and transcript through the candidate timeline, draft review, rendering, quality checks and export.
+
+## Get started
+
+Install Python 3.12 and FFmpeg with `ffprobe` and libass. Run these commands from the repository.
+
+**Windows PowerShell**
+
+```powershell
+winget install Gyan.FFmpeg
+# Open a new terminal after installation.
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-studio.txt
+.\.venv\Scripts\python.exe -m studio
+```
+
+**macOS or Linux**
+
+```sh
+# macOS: brew install ffmpeg
+# Debian/Ubuntu: sudo apt install ffmpeg
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements-studio.txt
+.venv/bin/python -m studio
+```
+
+Studio opens at [127.0.0.1:8770](http://127.0.0.1:8770). Pass a folder to use a different workspace, for example `python -m studio "/path/to/my clips"`. On Windows, after setup you can also double-click `Open Studio.cmd`. Studio runs on one computer and binds to loopback. Each installation can process its own projects independently.
+
+## Review workflow
+
+1. **Source and transcript.** Paste a supported video/VOD URL or use an absolute path to a local video. Choose Auto for mixed speech, or select a spoken language. Import timed text to reuse a Clipper transcript or use an external transcription provider.
+2. **Candidates.** Studio ranks passages using available stream signals, transcript patterns and optional skill terms. The timeline shows where each draft belongs. You can also add a range manually.
+3. **Review.** Preview the source, adjust the range, hook or framing, and correct captions word by word. Keep or skip each draft. Skipped and pending drafts stay outside the render.
+4. **Render and QC.** Render the kept drafts, then play each vertical clip and read its quality checks.
+5. **Export.** Include the outputs you approve and download one ZIP with video, cover and post text. Studio exports local files.
+
+Projects, choices and outputs live in `<workspace>/studio-runs/`. Existing Clipper projects can use their `clips/src/*.json` files as transcript inputs. Source paths must remain accessible for preview and render. Studio handles media jobs one at a time on each installation.
+
+## Indian languages and mixed speech
+
+- **Original / mixed script** preserves the transcript text as supplied and uses bundled Noto fallback fonts for major Indic scripts.
+- **Roman / Latin script** transliterates native-script words while keeping existing English text. **Hinglish** and **Tenglish** add Hindi and Telugu language hints. Transliteration keeps the spoken wording and timing. Correct names, game terms and preferred spellings in the timed caption editor.
+- Local Faster Whisper provides English and its supported Indian languages. Auto enables per-segment language detection. Accuracy varies by audio, model, accent and within-sentence code-switching.
+- Use **JSON, SRT or VTT import** for any language, including the eight scheduled languages shown as import-only in Studio. This makes all 22 scheduled Indian languages usable in the clipping workflow. An external ASR model must produce timed text for languages outside the built-in transcription options. Subtitle/segment-only timing is interpolated for individual words.
+
+External model examples include [AI4Bharat IndicConformer](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual) for the scheduled languages. Romanization uses [uroman](https://github.com/isi-nlp/uroman). [Faster Whisper](https://github.com/SYSTRAN/faster-whisper) downloads its selected local model on first use.
+
+## AI agents and skills
+
+The default workflow runs without an editorial AI model. Models that can only return text can use the review prompt and return JSON. Agents with local HTTP access can read projects and submit proposals directly. The same packet works with local, open-source and cloud models. The browser reviewer makes render and export decisions.
+
+In **Skills**, save editorial instructions and the terms to prioritize or downrank. The built-in picker uses terms directly. Agents also receive the instructions as part of the review packet. Export a skill as JSON or a reusable `SKILL.md`.
+
+See [Agent API](AGENTS-API.md) for commands and transcript examples.
+
+## Credits
+
+Built on [NoCodeHack GTA6 Clipper v1.0.16](https://gitlab.com/nocodehack.io/gta6-clipper/-/commit/b2359df18081dc75e2ea493b37d9f6d73ceebe4a). The legacy Clipper remains available through `python app.py <workspace>`. See the [MIT license](LICENSE) and [third-party notices](NOTICE.md). Use source footage you have permission to reuse and retain creator credit.

@@ -1,0 +1,2 @@
+-r requirements.txt
+uroman==1.3.1.1

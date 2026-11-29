@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GTA Clipping Studio</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/studio.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/"><span class="mark" aria-hidden="true">◩</span> GTA Clipping Studio</a>
+    <nav aria-label="Studio sections">
+      <button type="button" data-view="work" aria-current="page">Workspace</button>
+      <button type="button" data-view="skills">Skills</button>
+    </nav>
+    <span class="local">Local workspace</span>
+  </header>
+  <main class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidehead"><h2>Projects</h2><button type="button" class="add" id="new" aria-label="New project">+</button></div>
+      <div id="runs" class="run-list"></div>
+      <p id="runtime" class="muted sidefoot"></p>
+    </aside>
+    <div class="workspace">
+      <p id="notice" role="status" hidden></p>
+      <section id="setup">
+        <div class="heading"><div><h1>New project</h1><p>Find moments in a video, review the drafts, and export the clips you keep.</p></div></div>
+        <section class="panel onboard" aria-label="New project workflow">
+          <ol class="flow"><li data-state="active"><strong>Source</strong><span>Set up</span></li><li><strong>Transcript</strong><span>Pending</span></li><li><strong>Candidates</strong><span>Pending</span></li><li><strong>Review</strong><span>Pending</span></li><li><strong>Render &amp; QC</strong><span>Pending</span></li><li><strong>Export</strong><span>Pending</span></li></ol>
+        </section>
+        <form id="run-form" class="panel form">
+          <h2>Video source</h2>
+          <label>Video URL or absolute local path<input name="source" required placeholder="https://www.youtube.com/watch?v=…" maxlength="2000"></label>
+          <div class="pair">
+            <label>Project name <small>Optional</small><input name="name" maxlength="100" placeholder="Stream highlights"></label>
+            <label>Creator credit <small>Optional</small><input name="credit" maxlength="100" placeholder="Channel or creator name"></label>
+          </div>
+          <h2>Speech and captions</h2>
+          <div class="pair">
+            <label>Spoken language<select name="language"></select></label>
+            <label>Caption script<select name="mode"></select></label>
+          </div>
+          <div class="pair">
+            <label>Local speech model<select name="model"></select></label>
+            <label>Editorial skill<select name="skill"></select></label>
+          </div>
+          <label>Draft count<input type="number" name="count" min="1" max="30" value="10" required></label>
+          <details><summary>Import a timed transcript</summary>
+            <label>Choose a transcript file<input name="transcript_file" type="file" accept=".json,.srt,.vtt"></label>
+            <label>Or enter an absolute transcript path<input name="transcript_path" placeholder="C:\videos\stream.transcript.json"></label>
+            <p class="muted">Use JSON, SRT or VTT in any language. Studio estimates word timing for subtitle files and for JSON with segment timing only.</p>
+          </details>
+          <div><button class="primary" type="submit">Analyze video</button></div>
+        </form>
+      </section>
+      <section id="project" hidden></section>
+      <section id="skills" hidden>
+        <div class="heading"><div><h1>Editorial skills</h1><p>Save reusable ranking rules and instructions for human reviewers or AI agents.</p></div></div>
+        <div class="skills-grid">
+          <form id="skill-form" class="panel form">
+            <h2>Build a skill</h2>
+            <div class="pair">
+              <label>Skill name<input name="name" required maxlength="80" placeholder="GTA chase highlights"></label>
+              <label>Skill ID<input name="id" required pattern="[a-z0-9][a-z0-9\-]{0,47}" placeholder="gta-chase"></label>
+            </div>
+            <label>Editorial instructions<textarea name="instructions" required maxlength="1500" rows="3" placeholder="Find a clear setup and visible payoff. Keep English game terms as spoken."></textarea></label>
+            <label>Prefer these terms <small>One per line</small><textarea name="prefer" rows="3" placeholder="police chase"></textarea></label>
+            <label>Downrank these terms <small>One per line</small><textarea name="avoid" rows="3" placeholder="sponsor"></textarea></label>
+            <div class="actions"><button class="primary" type="submit">Save skill</button><button id="skill-reset" type="button">Clear form</button></div>
+          </form>
+          <div class="panel"><h2>Saved skills</h2><div id="saved-skills" class="skill-list"></div><details><summary>Agent API</summary><p>Use <code>/api/v1</code> with the bearer token printed as a file path at startup. Agents can save skill rules and submit editorial drafts as JSON. Open a project to copy its review prompt.</p></details></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

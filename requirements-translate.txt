@@ -1,0 +1,7 @@
+argostranslate
+sentencepiece
+sacremoses  # BPE models (English -> Indonesian and others); with its small helpers below
+regex
+joblib
+cloudpickle
+# optional: translate.py. Install WITHOUT deps (the full set pulls torch): PY -m pip install --no-deps -r requirements-translate.txt

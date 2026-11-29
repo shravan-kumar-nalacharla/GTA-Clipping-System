@@ -1,0 +1,15 @@
+/.venv/
+/workspace/
+/studio-runs/
+/runs/
+/clips/
+/backups/
+/app_renders/
+/app_frames/
+.env
+.studio-token
+.studio.lock/
+app_state.json
+__pycache__/
+*.py[cod]
+*.log
