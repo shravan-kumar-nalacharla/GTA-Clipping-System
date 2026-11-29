@@ -31,7 +31,7 @@ def hook(win, name, title=""):
         words = text.split()
         if words[-1].strip("'\"").lower() in dangling: return ""
         result = text if not name or text.startswith(name + " ") else f"{name} {text}"
-        return result if len(result.split()) <= 6 else ""
+        return result if len(result.split()) <= 5 else ""
 
     best, bs = "", -1
     peak = max(win, key=lscore) if win else None
@@ -165,7 +165,7 @@ def selftest():
     for win, name, title, expected in cases:
         result = hook(win, name, title)
         assert result == expected, (result, expected)
-        assert len(result.split()) <= 6 and result == result.upper(), result
+        assert len(result.split()) <= 5 and result == result.upper(), result
         assert not name or result.startswith(name.upper() + " "), result
     assert hook([], "xQc", "Kai Cenat Plays GTA 6") == "XQC WATCH THIS"
     assert hook([], "", "") == "WATCH THIS"

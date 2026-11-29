@@ -41,10 +41,10 @@ No AI at all: `PY SKILL\nopick.py clips [N]` writes `picks.json` directly (weake
 **Length follows the story, not a fixed cap:** one complete beat, start one sentence before the setup, never cut the payoff to hit a number. The renderer snaps to whole sentences and trims dead air. `batch.py` rejects a window over `MAX_SPAN` (see top of batch.py); if a story needs more, say so in the pick list instead of cutting it.
 **Choose:** (a) today's topic: names or nouns recurring 5+ times in `[CHAT]`/`[HEAT]` lines beat one-offs; (b) score each 0-100 for how likely a stranger keeps watching (best 80-95, weak under 50); (c) stranger test, a 1 a.m. scroller: second 1 stops them, the payoff is seen not only said, they would send it to a friend; under 2 yes = replace; (d) max 2 Shorts per source (batch.py skips a 3rd); one link and N asked = N from it.
 
-**Text:** hook = 6 words max, caps, name first then the moment (`SPEED FOUND KFC IN GTA 6`), says only what the clip shows. Title up to 70 chars starting with the name; 3-5 hashtags; keywords = 1-3 words as spoken (stay green in captions).
+**Text.** Write a single-line hook of up to five words, with the name first and a moment the viewer can see (`SPEED'S FIRST VALORANT GAME`). Keep the post title under 70 characters and start it with the name. Use 3–5 hashtags and 1–3 keywords as spoken for caption highlights.
 Write `clips/picks.json`, best first (forward slashes):
 ```json
-[{"url": "<link from meta>", "transcript": "clips/src/<id>.json", "start": 2396.8, "end": 2416.6, "hook": "KAI CENAT SAYS THIS IS CAP",
+[{"url": "<link from meta>", "transcript": "clips/src/<id>.json", "start": 2396.8, "end": 2416.6, "hook": "KAI CENAT CALLS CAP",
   "name": "kai_cap", "score": 82, "title": "Kai Cenat thinks the GTA 6 map is cap", "hashtags": "#gta6 #kaicenat #shorts", "credit": "Kai Cenat", "keywords": ["CAP", "MAP"]}]
 ```
 Formats (callback, compilation, waitforit...), `style`, `layout`, `lang`, watermark, memes, music: reference, only on request or when a moment clearly earns one.

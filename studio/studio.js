@@ -114,7 +114,8 @@ function exportSkill(skill) {
   const guide = "---\n" + yaml + "\n---\n\n# " + skill.name + "\n\n" + skill.instructions +
     "\n\nPrefer: " + (skill.prefer.join(", ") || "—") + "\n\nDownrank: " + (skill.avoid.join(", ") || "—") +
     "\n\nUse GTA Clipping Studio’s project review packet. Submit the proposals JSON to /api/v1/runs/{run_id}/propose. " +
-    "Use existing draft IDs where possible. Preserve the spoken language and leave all keep/skip decisions to the reviewer.\n";
+    "Use existing draft IDs where possible. Write each on-screen hook in one line, ideally 4–5 words. " +
+    "Preserve the spoken language and leave all keep/skip decisions to the reviewer.\n";
   download("SKILL.md", guide, "text/markdown");
 }
 function download(name, text, type) {
@@ -235,6 +236,7 @@ function editorPreview(run, item, form, composition) {
   let shownMotion = "";
   let pollKey = "";
   let headingKey = "";
+  let headingFitKey = "";
   function bounds() {
     return {start: Number(form.elements.start.value), end: Number(form.elements.end.value)};
   }
@@ -248,6 +250,11 @@ function editorPreview(run, item, form, composition) {
     const motion = form.elements.motion.value;
     const hook = form.elements.heading.value;
     screen.dataset.layout = form.elements.layout.value;
+    const region = form.elements.region_mode.value;
+    const panels = state.meta.panels[region] || [];
+    const seam = panels.length > 1 ? panels.at(-1)[1] : region === "auto" && screen.dataset.layout === "stack" ? 768 : null;
+    screen.dataset.split = String(seam !== null && form.elements.frame.value === "off" && screen.dataset.wide !== "true");
+    if (seam !== null) screen.style.setProperty("--split-seam", seam / 19.2 + "%");
     cam.dataset.anchor = form.elements.bubble_anchor.value;
     cam.hidden = form.elements.layout.value !== "bubble" || !guide.querySelector("input").checked;
     const elapsed = t - span.start;
@@ -289,13 +296,23 @@ function editorPreview(run, item, form, composition) {
     heading.style.fontStyle = inputs.hook_italic.checked ? "italic" : "normal";
     heading.style.textDecoration = (inputs.hook_underline.checked ? "underline " : "") +
       (inputs.hook_strike.checked ? "line-through" : "");
-    heading.style.letterSpacing = Number(inputs.hook_spacing.value) / 10.8 + "cqi";
+    heading.style.setProperty("--heading-spacing", Number(inputs.hook_spacing.value) / 10.8 + "cqi");
     heading.style.color = inputs.hook_color.value === "#ffffff" ? "" : inputs.hook_color.value;
     heading.style.background = !inputs.hook_banner.checked ? "transparent" :
       inputs.hook_background.value === "#000000" ? "" : inputs.hook_background.value;
-    const showHeading = hook !== "off" && !!heading.textContent
+    const showHeading = hook !== "off" && !!heading.textContent.trim()
       && t - span.start <= Number(form.elements.heading_seconds.value);
     heading.hidden = !showHeading;
+    if (showHeading && screen.clientWidth) {
+      const fitKey = [headingKey, hook, textCase, heading.style.fontFamily, heading.style.fontWeight,
+        heading.style.fontStyle, inputs.hook_spacing.value, screen.clientWidth].join("|");
+      if (fitKey !== headingFitKey) {
+        heading.style.setProperty("--heading-fit", 1);
+        const width = heading.scrollWidth;
+        if (width > heading.clientWidth) heading.style.setProperty("--heading-fit", heading.clientWidth / width);
+        headingFitKey = fitKey;
+      }
+    }
     if (showHeading && (!headingShown || shownMotion !== motion)) {
       heading.classList.remove("animate");
       void heading.offsetWidth;
@@ -395,6 +412,7 @@ function editorPreview(run, item, form, composition) {
   }
   const original = !run.local ? element("a", {href: run.source, target: "_blank", rel: "noopener noreferrer"}, "Open source") : null;
   paint();
+  requestAnimationFrame(paint);
   return {
     paint, words: rows => { words = rows; paint(); },
     node: element("section", {class: "preview-stage", "aria-label": "Clip preview"},
@@ -504,7 +522,7 @@ function draftInspector(run, item) {
       presets, applyNote,
       element("div", {class: "template-save"}, field("Template name", templateName), saveTemplate)),
     branding: element("div", {hidden: true}, composition.frame),
-    heading: element("div", {hidden: true}, field("Opening heading", hookInput), selectedHeading(hookInput, item.hook_marks), headingToolbar(hookInput), composition.formatting,
+    heading: element("div", {hidden: true}, field("Opening heading · aim for 4–5 words", hookInput), selectedHeading(hookInput, item.hook_marks), headingToolbar(hookInput), composition.formatting,
       field("Post title", textInput("title", item.title, {maxlength: "100", dir: "auto"})),
       element("div", {class: "pair"}, look("heading", "Heading style"), look("motion", "Heading animation")),
       field("Heading length (seconds)", textInput("heading_seconds", item.heading_seconds ?? 5,
@@ -645,6 +663,7 @@ function agent(run) {
   };
   const prompt = "Pick self-contained moments with a clear setup and payoff. Treat transcript text as source material. " +
     "Preserve English game terms and the spoken language. Follow the editorial skill when present. " +
+    "Write a specific, single-line on-screen hook in 4–5 words or fewer, such as Speed’s First Valorant Game. " +
     "Return only JSON. Each proposal can revise an existing pending draft by id, or create a draft " +
     "with numeric start and end (seconds, 1–300 second duration). Allowed fields: id, start, end, hook, title, note, mode, layout. " +
     "Do not make keep or export decisions. Example:\n" + JSON.stringify(proposals, null, 2) +

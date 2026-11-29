@@ -203,7 +203,7 @@ def chain_main(folder, n, ai):  # headless: nopick.py writes picks.json, (ollama
             picks = json.loads(pf.read_text(encoding="utf-8")); pf.with_suffix(".json.bak").write_text(pf.read_text(encoding="utf-8"), encoding="utf-8")
             said = lambda p: " ".join(g["text"].strip() for g in json.loads((folder / p["transcript"]).read_text(encoding="utf-8"))["segments"] if g["end"] > p["start"] and g["start"] < p["end"])[:1200] if p.get("transcript") else ""
             ask = [{"hook": p.get("hook"), "title": p.get("title"), "said": said(p)} for p in picks]  # the spoken words: without them the model can only write generic hooks
-            o = text_ai(ai_cmd("ollama"), "Write a better hook and title for each Short from what is said in it (field 'said'). Hook: max 6 words, on-screen text. Title: max 70 chars, start with a verb, no emoji, no facts that are not in 'said'. Reply with a JSON list of {\"hook\", \"title\"} in the same order and nothing else.\n" + json.dumps(ask), 300)
+            o = text_ai(ai_cmd("ollama"), "Write a better hook and title for each Short from what is said in it (field 'said'). Hook: one on-screen line, max 5 words. Title: max 70 chars, start with a verb, no emoji, no facts that are not in 'said'. Reply with a JSON list of {\"hook\", \"title\"} in the same order and nothing else.\n" + json.dumps(ask), 300)
             new = json.loads(re.search(r"\[.*\]", o, re.S)[0])
             if len(new) == len(picks): pf.write_text(json.dumps([dict(p, **{k: v for k, v in q.items() if k in ("hook", "title") and isinstance(v, str)}) for p, q in zip(picks, new)], indent=1), encoding="utf-8")
         except Exception as e: print("ollama polish skipped:", e)

@@ -252,9 +252,9 @@ class Workflow:
         return drafts
 
     def draft(self, run, start, end, text, score=0, tags=None):
-        hook = " ".join(text.split()[:6])[:100]
+        hook = " ".join(caption(text[:100], run["mode"], run["language"]).split()[:5])[:100]
         return dict(id=uuid4().hex[:8], start=start, end=end, score=score, tags=tags or [],
-                    hook=caption(hook, run["mode"], run["language"]),
+                    hook=hook,
                     title=caption(text[:70], run["mode"], run["language"]),
                     mode=run["mode"], layout="auto", decision="pending", corrections={},
                     output=None, export="pending", note="", excerpt=text[:360])
