@@ -10,6 +10,7 @@ from zipfile import ZipFile
 from studio.__main__ import Handler, ThreadingHTTPServer
 from studio.contracts import normalize_transcript
 from studio.languages import caption
+from studio.presets import Presets
 from studio.subtitles import parse
 from studio.workflow import Workflow
 
@@ -88,6 +89,22 @@ class StudioTests(TestCase):
             workflow.update(run_id, {"id": keep, "hook": "Changed"}, "edit")
             self.assertIsNone(workflow.load(run_id)["candidates"][0]["output"])
 
+    def test_templates_save_only_the_reusable_look(self):
+        with TemporaryDirectory() as directory:
+            workflow = Workflow(Path(directory))
+            self.addCleanup(workflow.workers.shutdown)
+            templates = Presets(workflow)
+            defaults = templates.list()
+            self.assertEqual(len(defaults), 6)
+            poll = next(item["settings"] for item in defaults if item["id"] == "audience-poll")
+            custom = templates.put({"name": "Live streams", "settings": poll | {"poll_question": "Do not save this"}})
+            self.assertTrue(custom["settings"]["poll_show"])
+            self.assertNotIn("poll_question", custom["settings"])
+            self.assertEqual(templates.list()[-1], custom)
+            updated = templates.put({"name": "LIVE STREAMS", "settings": poll | {"endcard": "Watch more"}})
+            self.assertEqual(updated["id"], custom["id"])
+            self.assertEqual(updated["settings"]["endcard"], "Watch more")
+
     def test_bearer_cannot_approve_or_render(self):
         with TemporaryDirectory() as temporary, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
             server.workflow = Workflow(Path(temporary))
@@ -100,11 +117,14 @@ class StudioTests(TestCase):
             try:
                 with urlopen(Request(address + "/api/v1", headers=auth), timeout=5) as response:
                     self.assertEqual(json.load(response)["version"], 1)
-                for action in ("decision", "export", "render"):
+                for action in ("decision", "export", "render", "review_many"):
                     with self.assertRaises(HTTPError) as response:
                         urlopen(Request(address + "/api/v1/runs/0123456789ab/" + action,
                                         headers=auth, data=b"{}"), timeout=5)
                     self.assertEqual(response.exception.code, 403)
+                with self.assertRaises(HTTPError) as response:
+                    urlopen(Request(address + "/api/v1/publishing", headers=auth), timeout=5)
+                self.assertEqual(response.exception.code, 403)
             finally:
                 server.shutdown()
                 thread.join()

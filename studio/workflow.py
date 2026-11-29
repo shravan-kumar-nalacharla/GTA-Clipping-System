@@ -1,6 +1,7 @@
 """Persistent, single-host clipping workflow. Agents submit drafts, people decide."""
 from concurrent.futures import ThreadPoolExecutor
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,17 @@ ENGINE = Path(__file__).resolve().parents[1]
 BUSY = {"transcribing", "ranking", "rendering"}
 MODELS = ("base", "small", "medium", "large-v3", "turbo")
 LAYOUTS = ("auto", "full", "game", "stack", "bubble")
+LOOKS = {
+    "caption_style": {"classic": "Classic", "minimal": "Clean", "word": "Single word",
+                      "karaoke": "Karaoke", "neon": "Neon glow", "hormozi": "Bold highlight",
+                      "pop": "Pop", "slide": "Slide up", "typewriter": "Typewriter", "pill": "Color pill",
+                      "lower": "Subtitle box", "duo": "Two-line sweep", "off": "Off"},
+    "caption_position": {"auto": "Auto", "top": "Top", "middle": "Middle", "bottom": "Bottom"},
+    "heading": {"plate": "Black plate", "outline": "High contrast", "amber": "Amber strip", "editorial": "Editorial", "off": "Off"},
+    "motion": {"fade": "Fade", "still": "Static", "pop": "Pop in", "slide": "Slide up"},
+    "bubble_anchor": {"top": "Top center", "bottom-left": "Bottom left", "bottom-right": "Bottom right"},
+}
+LOOK_DEFAULTS = {"caption_style": "classic", "caption_position": "auto", "heading": "plate", "motion": "fade", "bubble_anchor": "top"}
 
 
 def read(path):
@@ -49,6 +61,7 @@ class Workflow:
         self.skills = self.root / "skills"
         self.lock = Lock()
         self.storage = Lock()
+        self.preview_lock = Lock()
         self.workers = ThreadPoolExecutor(max_workers=1, thread_name_prefix='studio')
         self.root.mkdir(parents=True, exist_ok=True)
         for path in self.root.glob("*/run.json"):
@@ -275,7 +288,18 @@ class Workflow:
                 self.save(run)
                 self.start(run, self.render)
                 return run
-            if action == "propose":
+            if action == "review_many":
+                action_type = data.get("field")
+                ids = data.get("ids")
+                c.require(action_type in ("decision", "export") and isinstance(ids, list)
+                          and 1 <= len(ids) <= 150, "Select up to 150 clips to approve.")
+                items = [self.lookup(run, item_id) for item_id in ids]
+                if action_type == "export":
+                    c.require(all(item["decision"] == "keep" and (item["output"] or {}).get("qc", {}).get("status") == "PASS"
+                                  for item in items), "Bulk release is available for kept outputs with QC PASS.")
+                for item in items:
+                    item[action_type] = "keep"
+            elif action == "propose":
                 rows = data.get("proposals")
                 c.require(isinstance(rows, list) and 1 <= len(rows) <= 30, "Send 1–30 proposals.")
                 c.require(len(run["candidates"]) + sum(not isinstance(row, dict) or not row.get("id")
@@ -299,7 +323,10 @@ class Workflow:
                 item = self.lookup(run, data.get("id"))
                 if action == "edit":
                     fields = self.fields(run, item, data)
-                    changed = any(item.get(key) != value for key, value in fields.items() if key != "note")
+                    defaults = LOOK_DEFAULTS | {"heading_seconds": 5, "endcard": "", "poll_show": False,
+                                               "poll_question": "", "poll_a": "", "poll_b": "", "poll_percent": None}
+                    changed = any(item.get(key, defaults.get(key)) != value
+                                  for key, value in fields.items() if key != "note")
                     item.update(fields)
                     if changed:
                         item.update(output=None, export="pending")
@@ -332,6 +359,27 @@ class Workflow:
             if key in data:
                 c.require(data[key] in options, f"Unknown {key}.")
                 fields[key] = data[key]
+        for key, options in LOOKS.items():
+            if key in data:
+                c.require(isinstance(data[key], str) and data[key] in options, f"Unknown {key.replace('_', ' ')}.")
+                fields[key] = data[key]
+        if "heading_seconds" in data:
+            duration = data["heading_seconds"]
+            c.require(c.number(duration) and 1 <= duration <= 60, "Heading duration must be 1–60 seconds.")
+            fields["heading_seconds"] = duration
+        for key, limit in (("endcard", 48), ("poll_question", 70), ("poll_a", 32), ("poll_b", 32)):
+            if key in data:
+                fields[key] = c.line(data[key], limit, key.replace("_", " "))
+        if "poll_show" in data:
+            c.require(type(data["poll_show"]) is bool, "Invalid poll control.")
+            fields["poll_show"] = data["poll_show"]
+        if "poll_percent" in data:
+            result = data["poll_percent"]
+            c.require(result is None or (type(result) is int and 0 <= result <= 100), "Poll result must be 0–100%.")
+            fields["poll_percent"] = result
+        if fields.get("poll_show", item.get("poll_show")):
+            c.require(all(fields.get(key, item.get(key)) for key in ("poll_question", "poll_a", "poll_b")),
+                      "Enter a poll question and both answers.")
         if "corrections" in data:
             valid = {word["id"] for word in self.words(run["id"], start, end, "original")}
             edits = data["corrections"]
@@ -348,7 +396,8 @@ class Workflow:
             target.mkdir(parents=True)
             try:
                 self.render_one(run, item, target)
-                item["output"] = dict(revision=revision, qc=read(target / "qc.json")[0])
+                item["output"] = dict(revision=revision, qc=read(target / "qc.json")[0],
+                                      subtitles=(target / "clip.srt").is_file())
                 item["export"] = "pending"
             except Exception as error:
                 item["output"] = dict(error=str(error))
@@ -367,12 +416,23 @@ class Workflow:
                      for j, w in enumerate(segment["words"])]
             rows.append(dict(segment, words=words))
         write(target / "caption.json", dict(transcript, segments=rows))
+        look = LOOK_DEFAULTS | {key: item[key] for key in LOOKS if key in item}
+        poll = {key: caption(item[key], item["mode"], transcript["lang"])
+                for key in ("poll_question", "poll_a", "poll_b")} if item.get("poll_show") else {}
+        if poll:
+            poll["percent"] = item.get("poll_percent")
         options = json.dumps(dict(exact_range=True, fallback_fonts=item["mode"] == "original",
-                                  preserve_caption_text=True, fillers="0", lang="", hook_off=not item["hook"]))
+                                  preserve_caption_text=True, fillers="0", lang="",
+                                  studio_srt=True, subtitles_off=look["caption_style"] == "off",
+                                  position=look["caption_position"], heading_style=look["heading"],
+                                  heading_motion=look["motion"], heading_seconds=item.get("heading_seconds", 5),
+                                  bubble_anchor=look["bubble_anchor"], poll=poll,
+                                  endcard=caption(item.get("endcard", ""), item["mode"], transcript["lang"]),
+                                  hook_off=not item["hook"] or look["heading"] == "off"))
         video = target / "clip.mp4"
         hook = caption(item["hook"], item["mode"], transcript["lang"])
         self.command(self.path(run["id"]), "clip.py", run["source"], target / "caption.json", item["start"],
-                     item["end"], hook, video, "", "classic",
+                     item["end"], hook, video, "", look["caption_style"] if look["caption_style"] != "off" else "classic",
                      "" if item["layout"] == "auto" else item["layout"], options)
         if not video.is_file() or not video.stat().st_size:
             raise RuntimeError("The renderer did not produce a video.")
@@ -383,10 +443,50 @@ class Workflow:
         source = Path(run["source"]).name if run["local"] else run["source"]
         (target / "post.txt").write_text(f'{item["title"] or hook}\n\nCredit: {credit}\nSource: {source}\n', encoding="utf-8")
 
+    def preview(self, run_id, data):
+        run = self.load(run_id)
+        item = self.lookup(run, data.get("id"))
+        fields = self.fields(run, item, data)
+        start, end = fields["start"], fields["end"]
+        key = hashlib.sha256(f"{start:.3f}:{end:.3f}".encode()).hexdigest()[:20]
+        folder = self.path(run_id) / "previews"
+        folder.mkdir(exist_ok=True)
+        target = folder / (key + ".mp4")
+        with self.preview_lock:
+            if target.exists():
+                return key
+            temporary = folder / (key + ".part.mp4")
+            download = folder / (key + ".source.mp4")
+            try:
+                source, seek = run["source"], start
+                if not run["local"]:
+                    browser = os.environ.get("CLIPPER_BROWSER")
+                    cookies = ["--cookies-from-browser", browser] if browser else []
+                    result = subprocess.run([sys.executable, "-m", "yt_dlp", *cookies, "--no-playlist", "-q",
+                        "--download-sections", f"*{start:.3f}-{end:.3f}", "--force-keyframes-at-cuts",
+                        "-f", "bv*[height<=480][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
+                        "--merge-output-format", "mp4", "-o", str(download), source],
+                        timeout=180, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    c.require(result.returncode == 0 and download.exists(),
+                              "Could not fetch this section. Open the original source or try again.")
+                    source, seek = str(download), 0
+                result = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(seek), "-i", source,
+                    "-t", str(end - start), "-vf", "scale=-2:480", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-c:a", "aac", "-movflags", "+faststart", str(temporary)],
+                    timeout=85, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                c.require(result.returncode == 0 and temporary.exists(), "Could not build this preview.")
+                temporary.replace(target)
+            except subprocess.TimeoutExpired:
+                raise ValueError("The preview timed out. Reload the segment or open the original source.") from None
+            finally:
+                temporary.unlink(missing_ok=True)
+                download.unlink(missing_ok=True)
+        return key
+
     def media(self, run_id, item_id, revision, asset):
         run = self.load(run_id)
         item = self.lookup(run, item_id)
-        if not item["output"] or item["output"].get("revision") != revision or asset not in {"clip.mp4", "cover.jpg", "post.txt"}:
+        if not item["output"] or item["output"].get("revision") != revision or asset not in {"clip.mp4", "cover.jpg", "post.txt", "clip.srt"}:
             raise FileNotFoundError("Output not found.")
         return self.path(run_id) / "output" / item_id / revision / asset
 
@@ -401,9 +501,9 @@ class Workflow:
             assets = []
             for item in chosen:
                 target = self.path(run_id) / "output" / item["id"] / item["output"]["revision"]
-                for name in ("clip.mp4", "cover.jpg", "post.txt"):
+                for name in ("clip.mp4", "cover.jpg", "post.txt", "clip.srt"):
                     file = target / name
-                    if name != "cover.jpg" or file.is_file():
+                    if name in {"clip.mp4", "post.txt"} or file.is_file():
                         assets.append((file, item["id"] + "/" + name))
         with NamedTemporaryFile(suffix=".zip", delete=False) as temporary:
             path = Path(temporary.name)

@@ -14,9 +14,13 @@ import webbrowser
 
 from . import contracts as c
 from .languages import INDIC, MODES, WHISPER
-from .workflow import LAYOUTS, MODELS, Workflow
+from .workflow import LAYOUTS, LOOKS, LOOK_DEFAULTS, MODELS, Workflow
+from .publishing import Publishing
+from .presets import Presets
+from .zernio import Rejected
 
-STATIC = {"/": "index.html", "/studio.js": "studio.js", "/studio.css": "studio.css"}
+STATIC = {"/": "index.html", "/studio.js": "studio.js", "/studio.css": "studio.css",
+          "/desk.css": "desk.css", "/publishing.js": "publishing.js"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -106,12 +110,42 @@ class Handler(BaseHTTPRequestHandler):
                       "Send an application/json object under 50 MB.")
             data = json.loads(self.rfile.read(length))
             c.require(isinstance(data, dict), "Expected a JSON object.")
+        if parts[:3] == ["api", "v1", "publishing"]:
+            if not reviewer:
+                return self.reply(403, {"error": "Publishing is available to the Studio reviewer."})
+            publishing = self.server.publishing
+            if not posting:
+                if len(parts) == 3:
+                    return self.reply(200, publishing.state())
+                if parts[3:] == ["clips"]:
+                    return self.reply(200, list(publishing.approved()))
+                if parts[3:] == ["accounts"]:
+                    return self.reply(200, publishing.client().accounts())
+                if parts[3:] == ["creator"]:
+                    return self.reply(200, publishing.client().creator(query.get("id", [""])[0]))
+            elif len(parts) == 4:
+                if parts[3] == "connect":
+                    return self.reply(200, publishing.connect(data.get("key")))
+                if parts[3] == "pause":
+                    return self.reply(200, publishing.pause(data.get("paused")))
+                if parts[3] == "schedule":
+                    return self.reply(201, publishing.enqueue(data))
+                if parts[3] in {"cancel", "check"}:
+                    action = publishing.cancel if parts[3] == "cancel" else publishing.check
+                    action(data.get("id"))
+                    return self.reply(200, publishing.state())
+            return self.reply(404, {"error": "Publishing route not found."})
         if path == "/api/v1":
             return self.reply(200, dict(version=c.VERSION, whisper=WHISPER, import_languages=INDIC, modes=MODES,
-                                        models=MODELS, layouts=LAYOUTS, ffmpeg=bool(shutil.which("ffmpeg")),
+                                        models=MODELS, layouts=LAYOUTS, looks=LOOKS, look_defaults=LOOK_DEFAULTS, ffmpeg=bool(shutil.which("ffmpeg")),
                                         skills=workflow.skills_list()))
         if path == "/api/v1/runs":
             return self.reply(201, workflow.create(data)) if posting else self.reply(200, workflow.list())
+        if path == "/api/v1/templates":
+            presets = Presets(workflow)
+            if posting and not reviewer:
+                return self.reply(403, {"error": "Saving templates requires a Studio reviewer."})
+            return self.reply(201, presets.put(data)) if posting else self.reply(200, presets.list())
         if path == "/api/v1/skills":
             return self.reply(201, workflow.put_skill(data)) if posting else self.reply(200, workflow.skills_list())
         if len(parts) >= 4 and parts[:3] == ["api", "v1", "runs"]:
@@ -120,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, workflow.load(run_id))
             if len(parts) == 5:
                 action = parts[4]
-                if posting and action in {"retry", "render", "propose", "edit", "decision", "export"}:
+                if posting and action in {"retry", "render", "propose", "edit", "decision", "export", "review_many"}:
                     if action != "propose" and not reviewer:
                         return self.reply(403, {"error": "This operation requires a Studio reviewer."})
                     return self.reply(200, workflow.update(run_id, data, action))
@@ -131,6 +165,12 @@ class Handler(BaseHTTPRequestHandler):
                     end = float(query.get("end", [item["end"]])[0])
                     mode = query.get("mode", [item["mode"]])[0]
                     return self.reply(200, workflow.words(run_id, start, end, mode, item["corrections"]))
+                if action == "preview":
+                    if posting:
+                        return self.reply(200, {"key": workflow.preview(run_id, data)})
+                    key = query.get("key", [""])[0]
+                    c.require(re.fullmatch(r"[0-9a-f]{20}", key), "Invalid preview.")
+                    return self.file(workflow.path(run_id) / "previews" / (key + ".mp4"), "video/mp4")
                 if not posting and action == "source":
                     run = workflow.load(run_id)
                     if run["local"]:
@@ -159,6 +199,8 @@ class Handler(BaseHTTPRequestHandler):
             self.dispatch()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
+        except Rejected as error:
+            self.reply(502, {"error": str(error)})
         except FileNotFoundError as error:
             self.reply(404, {"error": str(error)})
         except ValueError as error:
@@ -186,6 +228,8 @@ def main():
     token_path = workspace / ".studio-token"
     try:
         server.workflow = Workflow(workspace)
+        server.publishing = Publishing(server.workflow, workspace)
+        server.publishing.worker.start()
         server.token = secrets.token_urlsafe(32)
         server.browser_token = secrets.token_urlsafe(32)
         token_path.unlink(missing_ok=True)
@@ -200,6 +244,8 @@ def main():
         pass
     finally:
         server.server_close()
+        if hasattr(server, "publishing"):
+            server.publishing.close()
         if hasattr(server, "workflow"):
             server.workflow.workers.shutdown(cancel_futures=True)
         token_path.unlink(missing_ok=True)

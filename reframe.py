@@ -726,7 +726,7 @@ BUB, BUB_Y = 380, 170  # "bubble" layout: round cam this wide, its top edge (top
 def bubble_mask():
     m = np.zeros((BUB, BUB), np.float32); cv2.circle(m, (BUB // 2, BUB // 2), BUB // 2 - 6, 1, -1, cv2.LINE_AA); return m[..., None]
 
-def render_stack(src, dst, cam, layout="stack"):
+def render_stack(src, dst, cam, layout="stack", bubble_anchor="top"):
     cap = cv2.VideoCapture(str(src)); W = int(cap.get(3)); H = int(cap.get(4)); N = int(cap.get(7)); fps = cap.get(5) or 30  # some webm/VFR files report 0 fps (as plan() and stack_runs())
     full = stack_runs(src, cam); cw = int(round(H * 9 / 16)) // 2 * 2
     if layout == "bubble" and not bubble_ok(cam, full, W, H): return None  # no real webcam box (couch shot, trailer face): caller frames it normally
@@ -769,7 +769,8 @@ def render_stack(src, dst, cam, layout="stack"):
             elif layout == "bubble":
                 out[:] = cv2.resize(f[gy0:gy1, fx:fx + fw], (OW, OH), interpolation=cv2.INTER_LANCZOS4)
                 b = cv2.resize(f[sy:sy + s, sx:sx + s], (BUB, BUB), interpolation=cv2.INTER_LANCZOS4).astype(np.float32)
-                x0, y0 = (OW - BUB) // 2, BUB_Y
+                x0, y0 = {"bottom-left": (70, 1300), "bottom-right": (OW - BUB - 110, 1300)}.get(
+                    bubble_anchor, ((OW - BUB) // 2, BUB_Y))
                 cv2.circle(out, (x0 + BUB // 2, y0 + BUB // 2), BUB // 2 - 1, (255, 255, 255), -1, cv2.LINE_AA)  # white ring = the 6 px the mask leaves
                 roi = out[y0:y0 + BUB, x0:x0 + BUB].astype(np.float32)
                 out[y0:y0 + BUB, x0:x0 + BUB] = (b * mask + roi * (1 - mask)).astype(np.uint8)

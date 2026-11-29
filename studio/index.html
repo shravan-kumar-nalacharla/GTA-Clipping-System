@@ -1,33 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GTA Clipping Studio</title>
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
   <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/desk.css">
   <script src="/studio.js" defer></script>
+  <script src="/publishing.js" defer></script>
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/"><span class="mark" aria-hidden="true">◩</span> GTA Clipping Studio</a>
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"></span><span>GTA Clipping Studio</span></a>
     <nav aria-label="Studio sections">
       <button type="button" data-view="work" aria-current="page">Workspace</button>
+      <button type="button" data-view="publish">Publishing</button>
       <button type="button" data-view="skills">Skills</button>
     </nav>
-    <span class="local">Local workspace</span>
+    <span class="local">Local editor</span>
   </header>
   <main class="shell">
     <aside class="sidebar" id="sidebar">
       <div class="sidehead"><h2>Projects</h2><button type="button" class="add" id="new" aria-label="New project">+</button></div>
+      <input id="project-search" type="search" aria-label="Find projects" placeholder="Find projects">
       <div id="runs" class="run-list"></div>
       <p id="runtime" class="muted sidefoot"></p>
     </aside>
     <div class="workspace">
       <p id="notice" role="status" hidden></p>
       <section id="setup">
-        <div class="heading"><div><h1>New project</h1><p>Find moments in a video, review the drafts, and export the clips you keep.</p></div></div>
+        <div class="heading"><div><h1>New project</h1><p>Bring in a VOD or local recording and find the moments worth cutting.</p></div></div>
         <section class="panel onboard" aria-label="New project workflow">
-          <ol class="flow"><li data-state="active"><strong>Source</strong><span>Set up</span></li><li><strong>Transcript</strong><span>Pending</span></li><li><strong>Candidates</strong><span>Pending</span></li><li><strong>Review</strong><span>Pending</span></li><li><strong>Render &amp; QC</strong><span>Pending</span></li><li><strong>Export</strong><span>Pending</span></li></ol>
+          <ol class="flow"><li data-state="active"><strong>Source</strong><span>Set up</span></li><li><strong>Transcript</strong><span>Pending</span></li><li><strong>Candidates</strong><span>Pending</span></li><li><strong>Review</strong><span>Pending</span></li><li><strong>Render &amp; QC</strong><span>Pending</span></li><li><strong>Release</strong><span>Pending</span></li></ol>
         </section>
         <form id="run-form" class="panel form">
           <h2>Video source</h2>
@@ -55,6 +61,32 @@
         </form>
       </section>
       <section id="project" hidden></section>
+      <section id="publish" hidden>
+        <div class="heading">
+          <div><h1>Publishing</h1><p>Send approved clips to your channels and track when they go live.</p></div>
+          <div class="actions">
+            <button type="button" id="publish-pause" hidden>Pause uploads</button>
+            <a class="button" href="https://my.zernio.com/" target="_blank" rel="noopener noreferrer">Open Zernio</a>
+          </div>
+        </div>
+        <div id="publish-counts" class="publish-counts" aria-label="Delivery counts"></div>
+        <section class="panel publisher-connection" aria-labelledby="connection-title">
+          <div class="section-head">
+            <div><h2 id="connection-title">Channel connection</h2><p class="muted">Connect your social accounts in Zernio, then load them here.</p></div>
+            <span id="connection-label" class="delivery-status"></span>
+          </div>
+          <form id="zernio-connect" class="connection-form">
+            <label>Zernio API key<input name="key" type="password" required autocomplete="off" minlength="8" maxlength="500"></label>
+            <button type="submit" class="primary">Connect Zernio</button>
+          </form>
+          <button type="button" id="refresh-channels" disabled>Refresh channels</button>
+        </section>
+        <section class="panel scheduler" aria-labelledby="scheduler-title">
+          <h2 id="scheduler-title">Schedule clips</h2>
+          <form id="schedule-form"></form>
+        </section>
+        <section class="panel" id="delivery-jobs" aria-label="Delivery queue"></section>
+      </section>
       <section id="skills" hidden>
         <div class="heading"><div><h1>Editorial skills</h1><p>Save reusable ranking rules and instructions for human reviewers or AI agents.</p></div></div>
         <div class="skills-grid">

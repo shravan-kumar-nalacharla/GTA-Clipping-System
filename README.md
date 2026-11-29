@@ -33,10 +33,19 @@ Studio opens at [127.0.0.1:8770](http://127.0.0.1:8770). Pass a folder to use a 
 1. **Source and transcript.** Paste a supported video/VOD URL or use an absolute path to a local video. Choose Auto for mixed speech, or select a spoken language. Import timed text to reuse a Clipper transcript or use an external transcription provider.
 2. **Candidates.** Studio ranks passages using available stream signals, transcript patterns and optional skill terms. The timeline shows where each draft belongs. You can also add a range manually.
 3. **Review.** Preview the source, adjust the range, hook or framing, and correct captions word by word. Keep or skip each draft. Skipped and pending drafts stay outside the render.
-4. **Render and QC.** Render the kept drafts, then play each vertical clip and read its quality checks.
-5. **Export.** Include the outputs you approve and download one ZIP with video, cover and post text. Studio exports local files.
+4. **Edit and render.** Scrub a vertical preview, set your in/out points, and tune opening titles, title motion, captions and framing. Start with a gameplay, facecam stack, round corner cam, audience poll or follow outro template. Save your own looks for reuse. Render kept drafts and review the quality report.
+5. **Release.** Approve finished clips. Schedule them in Publishing or download a ZIP with the video, cover, post text and timed SRT where available.
 
 Projects, choices and outputs live in `<workspace>/studio-runs/`. Existing Clipper projects can use their `clips/src/*.json` files as transcript inputs. Source paths must remain accessible for preview and render. Studio handles media jobs one at a time on each installation.
+
+## Publish with Zernio
+
+1. Connect your YouTube, Instagram or TikTok account in [Zernio](https://my.zernio.com/). Create an API key there.
+2. Open the **Publishing** tab and enter the API key, or set `ZERNIO_API_KEY` for the Studio process. Keys entered in the UI are saved in a local workspace dotfile and are separate from the agent token.
+3. In **Outputs**, choose **Approve for release**. From **Publishing**, select approved clips and destinations, choose a starting date and spacing, then schedule.
+4. Check **Deliveries** for scheduled times, errors and published links. Pause local uploads or cancel a pending delivery. Pausing keeps existing Zernio schedules intact. A cancellation can race with a post that is already going live.
+
+Studio keeps local deliveries across restarts. Keep Studio running to send jobs still in the local queue. Studio uploads within two days of the scheduled time because [Zernio temporary uploads expire after seven days](https://docs.zernio.com/guides/media-uploads). Zernio handles publication after it accepts a schedule. Missed slots go to **Needs attention**. The queue works across projects and checks for duplicate clip/channel deliveries. TikTok requires an individual clip preview and confirmation for each creator.
 
 ## Indian languages and mixed speech
 
@@ -57,4 +66,4 @@ See [Agent API](AGENTS-API.md) for commands and transcript examples.
 
 ## Credits
 
-Built on [NoCodeHack GTA6 Clipper v1.0.16](https://gitlab.com/nocodehack.io/gta6-clipper/-/commit/b2359df18081dc75e2ea493b37d9f6d73ceebe4a). The legacy Clipper remains available through `python app.py <workspace>`. See the [MIT license](LICENSE) and [third-party notices](NOTICE.md). Use source footage you have permission to reuse and retain creator credit.
+Built on [NoCodeHack GTA6 Clipper v1.0.16](https://gitlab.com/nocodehack.io/gta6-clipper/-/commit/b2359df18081dc75e2ea493b37d9f6d73ceebe4a). The editing desk takes inspiration from the [NeonClipping preview and text editor](https://github.com/iamajmeena/neonclipping). The legacy Clipper remains available through `python app.py <workspace>`. See the [MIT license](LICENSE) and [third-party notices](NOTICE.md). Use source footage you have permission to reuse and retain creator credit.

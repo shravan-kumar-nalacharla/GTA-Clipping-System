@@ -294,7 +294,7 @@ def cap_y(st, pos="auto", stacked=None):
     if stacked: return POS_Y[pos] if pos in ("middle", "bottom") else CAP_Y
     return POS_Y.get(pos, st[12])
 
-def ass(words, hook, dur, keys=(), style="classic", pos="auto", H=1920, y0=0, endcard="", hookc=None, emoji=None, st=None, cy=None):
+def ass(words, hook, dur, keys=(), style="classic", pos="auto", H=1920, y0=0, endcard="", hookc=None, emoji=None, st=None, cy=None, poll=None):
     """Caption file. H/y0: a re-layout for a cropped export (window of H rows starting at y0 of the 9:16): every y is shifted and kept inside.
     emoji: list that collects (time, emoji) for the overlay pass."""
     st = st or STYLES.get(style, STYLES["classic"]); kind = ANIM.get(style); hookc = hookc or {}
@@ -303,6 +303,24 @@ def ass(words, hook, dur, keys=(), style="classic", pos="auto", H=1920, y0=0, en
     my = (lambda v: int(min(max(v - y0, 150), H - 170))) if sh else (lambda v: int(v))
     y = my(cy or cap_y(st, pos)); fs = st[3]  # cy: caller-given caption y (no module globals needed)
     hf = bgr(hookc.get("text", "FFFFFF")); hb = bgr(hookc.get("box", "000000"))
+    variant = hookc.get("variant")
+    size, border, width = 76, 3, 22
+    if variant == "outline":
+        size, border, width = 89, 1, 7
+    elif variant == "amber":
+        hf, hb, size = bgr("1D1607"), bgr("FFD276"), 76
+    elif variant == "editorial":
+        hf, size, border, width = bgr("F8EDD5"), 65, 1, 3
+    hy = my(HOOK_Y)
+    heading_motion = hookc.get("motion", "legacy")
+    motion = {
+        "still": rf"\pos(540,{hy})",
+        "fade": rf"\pos(540,{hy})\fad(170,220)",
+        "slide": rf"\move(540,{hy + 72},540,{hy},0,250)\fad(120,180)",
+        "pop": rf"\pos(540,{hy})\fscx70\fscy70\t(0,170,\fscx106\fscy106)\t(170,290,\fscx100\fscy100)",
+    }.get(heading_motion, rf"\pos(540,{hy})\fad(0,250)")
+    heading_duration = hookc.get("seconds") or HOOK_S
+    heading_text = hook if variant == "editorial" else hook.upper()
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -312,15 +330,25 @@ PlayResY: {H}
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 {style_line("Cap", st, kind)}
 {style_line("Box", st, kind, True)}
-Style: Hook,{FONT},76,&H00{hf},&H00{hf},&H00{hb},&H00000000,-1,0,0,0,100,100,0,0,3,22,0,5,70,70,0,1
+Style: Hook,{FONT},{size},&H00{hf},&H00{hf},&H00{hb},&H00000000,-1,0,0,0,100,100,0,0,{border},{width},0,5,70,70,0,1
 Style: Cta,{FONT},96,&H00FFFFFF,&H00FFFFFF,&H00{hb},&H00000000,-1,0,0,0,100,100,0,0,3,26,0,5,70,70,0,1
+Style: Poll,{FONT},48,&H00FFFFFF,&H00FFFFFF,&H00171412,&H00000000,-1,0,0,0,100,100,0,0,3,13,0,5,100,100,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    ev = [f"Dialogue: 1,{ts(0)},{ts(min(HOOK_S, dur))},Hook,,0,0,0,,{{\\pos(540,{my(HOOK_Y)})\\3c&H{hb}&\\fad(0,250)}}{esc(hook.upper())}"] if hook.strip() else []  # empty hook = no title box (hook_off: captions only)
+    ev = [f"Dialogue: 1,{ts(0)},{ts(min(heading_duration, dur))},Hook,,0,0,0,,{{{motion}\\3c&H{hb}&}}{esc(heading_text)}"] if hook.strip() else []
     ey = my(y + 230 if y < 1000 else y - 270)  # the end card sits beside the captions, never on them
     if endcard and dur > 2.5: ev.append(f"Dialogue: 2,{ts(dur - 1.0)},{ts(dur)},Cta,,0,0,0,,{{\\pos(540,{ey})\\3c&H{hb}&\\fad(150,0)\\fscx70\\fscy70\\t(0,180,\\fscx100\\fscy100)}}{esc(endcard.upper())}")
+    if poll and dur > 2:
+        endtime = ts(min(dur - 0.4, 7))
+        for name, label, point in (("poll_question", "", 625), ("poll_a", "A   ", 751), ("poll_b", "B   ", 846)):
+            ratio = poll.get("percent")
+            score = "" if ratio is None or not label else f"    {ratio if name == 'poll_a' else 100 - ratio}%"
+            color = "6FC4FF" if not label else "FFFFFF"
+            text = esc(label + poll[name] + score)
+            tags = rf"\pos(540,{my(point)})\1c&H{color}&\fad(180,180)"
+            ev.append(f"Dialogue: 6,{ts(0.65)},{endtime},Poll,,0,0,0,,{{{tags}}}{text}")
     gs = groups(words, min(st[11], 2) if not J else st[11])  # Chinese: a chunk is ~3 full-width characters, so 2 chunks a line keep it on screen
     E = lambda a, b, lay, tags, txt, sty="Cap": ev.append(f"Dialogue: {lay},{ts(a)},{ts(b)},{sty},,0,0,0,,{{{tags}}}{txt}")
     last_emoji = -9.0
@@ -650,10 +678,11 @@ def main(src, tjson, start, end, hook, out, keys="", style="", layout="", opts="
     if mc == "none": print("  webcam box: none (set by you): normal framing")
     cam = mc if isinstance(mc, tuple) else None if layout == "full" or mc == "none" else reframe.find_facecam(seg)  # full: never look for a cam (a video-call tile or a grid is not a facecam)
     if isinstance(mc, tuple): print(f"  webcam box: yours {mc}")
-    info = reframe.render_stack(seg, v916, cam, layout) if cam else None  # None = bubble asked but no real webcam box: normal framing below
+    anchor = opts.get("bubble_anchor", "top")
+    info = reframe.render_stack(seg, v916, cam, layout, bubble_anchor=anchor) if cam else None  # None = bubble asked but no real webcam box: normal framing below
     if info:  # streamer reaction: facecam on top, game below, captions on the seam
         info["shots"] = []
-        if layout == "bubble": HOOK_Y = reframe.BUB_Y + reframe.BUB + 90  # hook under the bubble, captions at the style's height
+        if layout == "bubble": HOOK_Y = reframe.BUB_Y + reframe.BUB + 90 if anchor == "top" else 300  # hook under the bubble, captions at the style's height
         elif layout == "game": pass  # game only (cam hidden): style's own caption + hook heights
         else:
             STACKED = True; CAP_Y, HOOK_Y = (reframe.stack_geom(True)["seam"] - 100, 330) if flip else (reframe.TOP_H + 120, reframe.TOP_H - 90)  # flip: captions just above the seam (the cam face is below), hook in the top part
@@ -728,11 +757,14 @@ def main(src, tjson, start, end, hook, out, keys="", style="", layout="", opts="
     cs = cap_scale(opt("cap_size", opts, brand, 1))
     if cs != 1: st = list(st); st[3] = int(st[3] * cs); st[8] = st[8] * cs; st[11] = max(1, int(st[11] / cs + .5)); st = tuple(st)  # font, outline, words per line
     hookc = {"text": str(brand.get("hook_text", "FFFFFF")).lstrip("#"), "box": str(brand.get("hook_box", "000000")).lstrip("#")}
+    if opts.get("studio_srt"):
+        hookc.update(variant=opts.get("heading_style"), motion=opts.get("heading_motion"),
+                     seconds=opts.get("heading_seconds"))
     ec = opt("endcard", opts, brand, ""); emo = [] if (style == "emoji" or truthy(opt("emoji", opts, brand, ""))) else None
     asp = [a for a in (opt("aspects", opts, brand, []) if isinstance(opt("aspects", opts, brand, []), list) else str(opt("aspects", opts, brand, "")).replace(" ", "").split(",")) if a in ASPECTS]
     branches = [("", 1920, 0)] + [("_" + a.replace(":", "x"), ASPECTS[a][1], (1920 - ASPECTS[a][1] if flip else 0) if STACKED else ASPECTS[a][2]) for a in asp]  # stacked: window from the top (the cam face stays whole)
     for k, (suf, H, y0) in enumerate(branches):  # one caption file per export: the 9:16 and each cropped window (positions shifted into it)
-        (work / f"cap{k}.ass").write_text(ass(words, "" if truthy(opt("hook_off", opts, brand, "")) else hook, new_dur, kset, style, pos, H, y0, ec, hookc, emo if k == 0 else None, st).replace(FONT, LF or FONT).replace(f"Style: Hook,{LF},76", f"Style: Hook,{LF},104"), encoding="utf-8")
+        (work / f"cap{k}.ass").write_text(ass([] if opts.get("subtitles_off") else words, "" if truthy(opt("hook_off", opts, brand, "")) else hook, new_dur, kset, style, pos, H, y0, ec, hookc, emo if k == 0 else None, st, poll=opts.get("poll")).replace(FONT, LF or FONT).replace(f"Style: Hook,{LF},76", f"Style: Hook,{LF},104"), encoding="utf-8")
     # ass filter wants plain relative paths on Windows: font copied next to the captions, ffmpeg run from the work folder
     shutil.copy(FONT_FILE, work); shutil.copy(fpath(st), work); LF and shutil.copy(fpath(st), work)  # hook font + caption font
     if opts.get("fallback_fonts"):
@@ -807,6 +839,18 @@ def main(src, tjson, start, end, hook, out, keys="", style="", layout="", opts="
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", v916.name, *extra, "-filter_complex", fg.rstrip(";"), *outs], check=True, cwd=work, timeout=600 + 30 * new_dur)
     out.with_name(out.stem + "_cover.jpg").unlink(missing_ok=True)  # an old cover must not pass for a fresh one
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1", "-i", str(out.resolve()), "-frames:v", "1", "-q:v", "2", str(out.with_name(out.stem + "_cover.jpg").resolve())])  # fresh cover (frame at 1 s) for a Short re-cut with clip.py alone
+    if opts.get("studio_srt") and words:
+        def srt_time(value):
+            seconds, millis = divmod(round(max(value, 0) * 1000), 1000)
+            hours, seconds = divmod(seconds, 3600)
+            minutes, seconds = divmod(seconds, 60)
+            return f"{hours:02}:{minutes:02}:{seconds:02},{millis:03}"
+
+        cues = []
+        for index, line in enumerate(groups(words, 6), 1):
+            cue = " ".join(word["w"] for word in line)
+            cues.append(f"{index}\n{srt_time(line[0]['s'])} --> {srt_time(line[-1]['e'])}\n{cue}")
+        out.with_suffix(".srt").write_text("\n\n".join(cues) + "\n", encoding="utf-8")
     cut = dur - new_dur - lead
     json.dump(dict(length=round(new_dur, 2), source_start=round(start + lead, 2), seg_start=round(start, 3), source_end=round(end, 2), kept_spans=[[round(a, 2), round(b, 2)] for a, b in spans], dead_air_cut=round(cut, 2),
                    longest_talk_free_gap=round(gap_max, 2), thin=bool(backed and gap_max >= 1.0), punch_ins=[[round(float(a), 2), round(float(b), 2)] for a, b in punch], style=style, layout=layout, lang=lang or "", caption_y=int(cap_y(st, pos)), stacked=STACKED,

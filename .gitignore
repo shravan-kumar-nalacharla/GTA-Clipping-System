@@ -8,6 +8,8 @@
 /app_frames/
 .env
 .studio-token
+.zernio-key
+.zernio-key.tmp
 .studio.lock/
 app_state.json
 __pycache__/
