@@ -13,7 +13,7 @@ from time import sleep
 from uuid import uuid4
 from zipfile import ZipFile
 
-from . import contracts as c, subtitles
+from . import contracts as c, subtitles, whole_video
 from .languages import INDIC, MODES, WHISPER, caption
 
 ENGINE = Path(__file__).resolve().parents[1]
@@ -24,7 +24,7 @@ LOOKS = {
     "caption_style": {"classic": "Classic", "minimal": "Clean", "word": "Single word",
                       "karaoke": "Karaoke", "neon": "Neon glow", "hormozi": "Bold highlight",
                       "pop": "Pop", "slide": "Slide up", "typewriter": "Typewriter", "pill": "Color pill",
-                      "lower": "Subtitle box", "duo": "Two-line sweep", "off": "Off"},
+                      "lower": "Subtitle box", "duo": "Two-line sweep", "emoji": "Emoji pops", "off": "Off"},
     "caption_position": {"auto": "Auto", "top": "Top", "middle": "Middle", "bottom": "Bottom"},
     "heading": {"plate": "Black plate", "outline": "High contrast", "amber": "Amber strip", "editorial": "Editorial", "off": "Off"},
     "motion": {"fade": "Fade", "still": "Static", "pop": "Pop in", "slide": "Slide up"},
@@ -259,9 +259,20 @@ class Workflow:
                     mode=run["mode"], layout="auto", decision="pending", corrections={},
                     output=None, export="pending", note="", excerpt=text[:360])
 
-    def words(self, run_id, start, end, mode, corrections=None):
+    def track(self, run_id, item=None):
+        source = read(self.path(run_id) / "source.json")
+        if not item or not item.get("subtitle_text"):
+            return source
+        data = subtitles.parse(item["subtitle_text"], source["lang"])
+        offset = item["subtitle_origin"]
+        for segment in data["segments"]:
+            segment["start"] += offset
+            segment["end"] += offset
+        return c.normalize_transcript(data)
+
+    def words(self, run_id, start, end, mode, corrections=None, item=None):
         c.require(number_range(start, end) and mode in MODES, "Invalid caption range or mode.")
-        transcript = read(self.path(run_id) / "source.json")
+        transcript = self.track(run_id, item)
         return [dict(id=f"{i}:{j}", start=w["s"], end=w["e"], original=w["w"],
                      text=(corrections or {}).get(f"{i}:{j}", caption(w["w"], mode, transcript["lang"])))
                 for i, s in enumerate(transcript["segments"]) if overlaps(s, start, end)
@@ -323,7 +334,7 @@ class Workflow:
                 item = self.lookup(run, data.get("id"))
                 if action == "edit":
                     fields = self.fields(run, item, data)
-                    defaults = LOOK_DEFAULTS | {"heading_seconds": 5, "endcard": "", "poll_show": False,
+                    defaults = LOOK_DEFAULTS | whole_video.STYLE_DEFAULTS | {"subtitle_text": "", "heading_seconds": 5, "endcard": "", "poll_show": False,
                                                "poll_question": "", "poll_a": "", "poll_b": "", "poll_percent": None}
                     changed = any(item.get(key, defaults.get(key)) != value
                                   for key, value in fields.items() if key != "note")
@@ -350,11 +361,18 @@ class Workflow:
 
     def fields(self, run, item, data):
         start, end = data.get("start", item["start"]), data.get("end", item["end"])
-        c.require(number_range(start, end) and end <= run["duration"], "Choose a 1–60 second range inside the transcript.")
+        c.require(number_range(start, end) and end <= run["duration"], "Choose a range from 1 second to 5 minutes inside the transcript.")
         fields = dict(start=start, end=end)
         for key, limit in (("hook", 100), ("title", 100), ("note", 500)):
             if key in data:
-                fields[key] = c.line(data[key], limit, key)
+                fields[key] = whole_video.text(data[key], limit, key) if key == "hook" else c.line(data[key], limit, key)
+        fields.update(whole_video.style_fields(data))
+        if "subtitle_text" in data and data["subtitle_text"] != item.get("subtitle_text", ""):
+            source = data["subtitle_text"]
+            c.require(isinstance(source, str) and len(source) <= 400_000, "Choose an SRT file under 400 KB.")
+            if source:
+                c.normalize_transcript(subtitles.parse(source))
+            fields.update(subtitle_text=source, subtitle_origin=start, corrections={})
         for key, options in (("mode", MODES), ("layout", LAYOUTS)):
             if key in data:
                 c.require(data[key] in options, f"Unknown {key}.")
@@ -380,8 +398,8 @@ class Workflow:
         if fields.get("poll_show", item.get("poll_show")):
             c.require(all(fields.get(key, item.get(key)) for key in ("poll_question", "poll_a", "poll_b")),
                       "Enter a poll question and both answers.")
-        if "corrections" in data:
-            valid = {word["id"] for word in self.words(run["id"], start, end, "original")}
+        if "corrections" in data and "subtitle_text" not in fields:
+            valid = {word["id"] for word in self.words(run["id"], start, end, "original", item=item)}
             edits = data["corrections"]
             c.require(isinstance(edits, dict) and set(edits) <= valid, "Caption edits must match timed words in the current range.")
             fields["corrections"] = {key: c.line(value, 100, "Caption") for key, value in edits.items()}
@@ -397,7 +415,7 @@ class Workflow:
             try:
                 self.render_one(run, item, target)
                 item["output"] = dict(revision=revision, qc=read(target / "qc.json")[0],
-                                      subtitles=(target / "clip.srt").is_file())
+                                      subtitles=(target / "clip.srt").is_file(), widescreen=(target / "clip_16x9.mp4").is_file())
                 item["export"] = "pending"
             except Exception as error:
                 item["output"] = dict(error=str(error))
@@ -406,7 +424,7 @@ class Workflow:
         self.save(run)
 
     def render_one(self, run, item, target):
-        transcript = read(self.path(run["id"]) / "source.json")
+        transcript = self.track(run["id"], item)
         rows = []
         for i, segment in enumerate(transcript["segments"]):
             if not overlaps(segment, item["start"], item["end"]):
@@ -421,22 +439,33 @@ class Workflow:
                 for key in ("poll_question", "poll_a", "poll_b")} if item.get("poll_show") else {}
         if poll:
             poll["percent"] = item.get("poll_percent")
-        options = json.dumps(dict(exact_range=True, fallback_fonts=item["mode"] == "original",
+        profile = {key: item[key] for key in whole_video.DEFAULT if key in item}
+        profile = whole_video.frame_recipe(profile)
+        if profile:
+            for key, fallback in (("channel_name", run["credit"] or run["name"]), ("frame_statement", item["hook"])):
+                profile[key] = caption(profile[key] or fallback, item["mode"], transcript["lang"])
+        options = dict(exact_range=True, fallback_fonts=item["mode"] == "original",
+                                  whole_frame=profile, hook_design={key: item[key] for key in whole_video.TITLE_DEFAULT if key in item},
+                                  region_mode=item.get("region_mode", "auto"), regions=item.get("regions", []),
+                                  aspects=["16:9"] if item.get("wide_export") else [],
+                                  preserve_gaps=bool(item.get("subtitle_text")),
                                   preserve_caption_text=True, fillers="0", lang="",
                                   studio_srt=True, subtitles_off=look["caption_style"] == "off",
                                   position=look["caption_position"], heading_style=look["heading"],
                                   heading_motion=look["motion"], heading_seconds=item.get("heading_seconds", 5),
                                   bubble_anchor=look["bubble_anchor"], poll=poll,
                                   endcard=caption(item.get("endcard", ""), item["mode"], transcript["lang"]),
-                                  hook_off=not item["hook"] or look["heading"] == "off"))
+                                  hook_off=not item["hook"] or look["heading"] == "off")
         video = target / "clip.mp4"
-        hook = caption(item["hook"], item["mode"], transcript["lang"])
+        hook = item["hook"] if item.get("hook_marks") else caption(item["hook"], item["mode"], transcript["lang"])
+        options_path = target / "render-options.json"
+        write(options_path, dict(options, hook_override=hook))
         self.command(self.path(run["id"]), "clip.py", run["source"], target / "caption.json", item["start"],
-                     item["end"], hook, video, "", look["caption_style"] if look["caption_style"] != "off" else "classic",
-                     "" if item["layout"] == "auto" else item["layout"], options)
+                     item["end"], "", video, "", look["caption_style"] if look["caption_style"] != "off" else "classic",
+                     "" if item["layout"] == "auto" else item["layout"], "@" + str(options_path))
         if not video.is_file() or not video.stat().st_size:
             raise RuntimeError("The renderer did not produce a video.")
-        self.command(self.path(run["id"]), "qc.py", video, "--json", target / "qc.json")
+        self.command(self.path(run["id"]), "qc.py", video, "--json", target / "qc.json", "--max-duration", 300)
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-frames:v", "1",
                         str(target / "cover.jpg")], check=True, timeout=30)
         credit = run["credit"] or ("Local source" if run["local"] else run["source"])
@@ -486,7 +515,7 @@ class Workflow:
     def media(self, run_id, item_id, revision, asset):
         run = self.load(run_id)
         item = self.lookup(run, item_id)
-        if not item["output"] or item["output"].get("revision") != revision or asset not in {"clip.mp4", "cover.jpg", "post.txt", "clip.srt"}:
+        if not item["output"] or item["output"].get("revision") != revision or asset not in {"clip.mp4", "cover.jpg", "post.txt", "clip.srt", "clip_16x9.mp4"}:
             raise FileNotFoundError("Output not found.")
         return self.path(run_id) / "output" / item_id / revision / asset
 
@@ -501,7 +530,7 @@ class Workflow:
             assets = []
             for item in chosen:
                 target = self.path(run_id) / "output" / item["id"] / item["output"]["revision"]
-                for name in ("clip.mp4", "cover.jpg", "post.txt", "clip.srt"):
+                for name in ("clip.mp4", "cover.jpg", "post.txt", "clip.srt", "clip_16x9.mp4"):
                     file = target / name
                     if name in {"clip.mp4", "post.txt"} or file.is_file():
                         assets.append((file, item["id"] + "/" + name))
@@ -518,4 +547,4 @@ class Workflow:
 
 
 def number_range(start, end):
-    return c.number(start) and c.number(end) and start >= 0 and 1 <= end - start <= 60
+    return c.number(start) and c.number(end) and start >= 0 and 1 <= end - start <= 300

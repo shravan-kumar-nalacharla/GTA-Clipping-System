@@ -8,6 +8,7 @@ sys.stdout.reconfigure(encoding="utf-8")  # hooks and paths can carry emoji; a c
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reframe
 import lite
+from studio import whole_video
 CK = ["--cookies-from-browser", os.environ["CLIPPER_BROWSER"]] if os.environ.get("CLIPPER_BROWSER") else []  # set CLIPPER_BROWSER=firefox (or edge, chrome) for videos that need a YouTube login
 
 FONT = "Montserrat ExtraBold"
@@ -249,7 +250,7 @@ EMOJI = {"fire": "🔥", "hot": "🔥", "burn": "🔥", "money": "💰", "cash":
          "chicken": "🍗", "eat": "🍗", "king": "👑", "stop": "🛑", "time": "⏰", "secret": "🤫", "shh": "🤫", "kidding": "🤨", "joking": "🤨", "wait": "✋", "help": "🆘", "gold": "🥇", "boss": "😎", "gas": "⛽", "bro": "😤", "no": "🚫", "yes": "✅"}
 EMOJI_GAP = 1.4  # s between two emoji pops
 POS_Y = {"top": 450, "middle": 960, "bottom": 1440}  # caption position option; "auto" = the style's own height (stacked layout: the cam/game seam)
-ASPECTS = {"1:1": (1080, 1080, 320), "4:5": (1080, 1350, 190)}  # width, height, where the window starts in the 9:16 (hook, captions and the seam stay inside)
+ASPECTS = {"16:9": (1080, 608, 656), "1:1": (1080, 1080, 320), "4:5": (1080, 1350, 190)}  # width, height, where the window starts in the 9:16 (hook, captions and the seam stay inside)
 
 def font_factor(path):
     """ASS size = em px x this (winAscent+winDescent over unitsPerEm)."""
@@ -294,7 +295,7 @@ def cap_y(st, pos="auto", stacked=None):
     if stacked: return POS_Y[pos] if pos in ("middle", "bottom") else CAP_Y
     return POS_Y.get(pos, st[12])
 
-def ass(words, hook, dur, keys=(), style="classic", pos="auto", H=1920, y0=0, endcard="", hookc=None, emoji=None, st=None, cy=None, poll=None):
+def ass(words, hook, dur, keys=(), style="classic", pos="auto", H=1920, y0=0, endcard="", hookc=None, emoji=None, st=None, cy=None, poll=None, frame=None):
     """Caption file. H/y0: a re-layout for a cropped export (window of H rows starting at y0 of the 9:16): every y is shifted and kept inside.
     emoji: list that collects (time, emoji) for the overlay pass."""
     st = st or STYLES.get(style, STYLES["classic"]); kind = ANIM.get(style); hookc = hookc or {}
@@ -311,6 +312,16 @@ def ass(words, hook, dur, keys=(), style="classic", pos="auto", H=1920, y0=0, en
         hf, hb, size = bgr("1D1607"), bgr("FFD276"), 76
     elif variant == "editorial":
         hf, size, border, width = bgr("F8EDD5"), 65, 1, 3
+    custom = hookc.get("design") or {}
+    font = whole_video.FONTS.get(custom.get("hook_font"), (FONT, ""))[0]
+    hf = bgr(custom["hook_color"][1:]) if custom.get("hook_color", "#ffffff").lower() != "#ffffff" else hf
+    hb = bgr(custom["hook_background"][1:]) if custom.get("hook_background", "#000000").lower() != "#000000" else hb
+    if custom.get("hook_banner") is False:
+        border, width = 1, 4
+    align, hx = {"left": (4, 85), "right": (6, 995)}.get(custom.get("hook_align"), (5, 540))
+    bold, italic, underline, strike = (-int(custom.get("hook_" + key, key == "bold"))
+                                     for key in ("bold", "italic", "underline", "strike"))
+    spacing = custom.get("hook_spacing", 0)
     hy = my(HOOK_Y)
     heading_motion = hookc.get("motion", "legacy")
     motion = {
@@ -318,9 +329,29 @@ def ass(words, hook, dur, keys=(), style="classic", pos="auto", H=1920, y0=0, en
         "fade": rf"\pos(540,{hy})\fad(170,220)",
         "slide": rf"\move(540,{hy + 72},540,{hy},0,250)\fad(120,180)",
         "pop": rf"\pos(540,{hy})\fscx70\fscy70\t(0,170,\fscx106\fscy106)\t(170,290,\fscx100\fscy100)",
-    }.get(heading_motion, rf"\pos(540,{hy})\fad(0,250)")
+    }.get(heading_motion, rf"\pos(540,{hy})\fad(0,250)").replace("540,", f"{hx},")
     heading_duration = hookc.get("seconds") or HOOK_S
-    heading_text = hook if variant == "editorial" else hook.upper()
+    case = custom.get("hook_case", "auto")
+    casing = {"original": str, "lower": str.lower, "upper": str.upper}.get(case)
+    heading_text = (casing(hook) if casing else hook if variant == "editorial" else hook.upper())
+    marks = custom.get("hook_marks") or []
+    if marks:
+        transform = casing or (str if variant == "editorial" else str.upper)
+        glyphs = []
+        previous = None
+        for index, char in enumerate(hook):
+            local = {kind for first, last, kind in marks if first <= index < last}
+            flags = (int("bold" in local or bold != 0), int("italic" in local or italic != 0),
+                     int("underline" in local or underline != 0), int("strike" in local or strike != 0),
+                     "6FC4FF" if "highlight" in local else hf)
+            if flags != previous:
+                bb, ii, uu, ss, fg = flags
+                glyphs.append(rf"{{\b{bb}\i{ii}\u{uu}\s{ss}\1c&H{fg}&}}")
+                previous = flags
+            glyphs.append(r"\N" if char == "\n" else esc(transform(char)))
+        safe_title = "".join(glyphs)
+    else:
+        safe_title = r"\N".join(esc(line) for line in heading_text.splitlines())
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -330,14 +361,14 @@ PlayResY: {H}
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 {style_line("Cap", st, kind)}
 {style_line("Box", st, kind, True)}
-Style: Hook,{FONT},{size},&H00{hf},&H00{hf},&H00{hb},&H00000000,-1,0,0,0,100,100,0,0,{border},{width},0,5,70,70,0,1
+Style: Hook,{font},{size},&H00{hf},&H00{hf},&H00{hb},&H00000000,{bold},{italic},{underline},{strike},100,100,{spacing},0,{border},{width},0,{align},70,70,0,1
 Style: Cta,{FONT},96,&H00FFFFFF,&H00FFFFFF,&H00{hb},&H00000000,-1,0,0,0,100,100,0,0,3,26,0,5,70,70,0,1
 Style: Poll,{FONT},48,&H00FFFFFF,&H00FFFFFF,&H00171412,&H00000000,-1,0,0,0,100,100,0,0,3,13,0,5,100,100,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    ev = [f"Dialogue: 1,{ts(0)},{ts(min(heading_duration, dur))},Hook,,0,0,0,,{{{motion}\\3c&H{hb}&}}{esc(heading_text)}"] if hook.strip() else []
+    ev = [f"Dialogue: 1,{ts(0)},{ts(min(heading_duration, dur))},Hook,,0,0,0,,{{{motion}\\3c&H{hb}&}}{safe_title}"] if hook.strip() else []
     ey = my(y + 230 if y < 1000 else y - 270)  # the end card sits beside the captions, never on them
     if endcard and dur > 2.5: ev.append(f"Dialogue: 2,{ts(dur - 1.0)},{ts(dur)},Cta,,0,0,0,,{{\\pos(540,{ey})\\3c&H{hb}&\\fad(150,0)\\fscx70\\fscy70\\t(0,180,\\fscx100\\fscy100)}}{esc(endcard.upper())}")
     if poll and dur > 2:
@@ -349,6 +380,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             text = esc(label + poll[name] + score)
             tags = rf"\pos(540,{my(point)})\1c&H{color}&\fad(180,180)"
             ev.append(f"Dialogue: 6,{ts(0.65)},{endtime},Poll,,0,0,0,,{{{tags}}}{text}")
+    if frame:
+        x, fy, fw, _ = frame["rect"]
+        ff = whole_video.FONTS[frame["frame_font"]][0]
+        ink, accent = bgr(frame["ink"]), bgr(frame["accent"])
+        size = frame["frame_size"]
+        statement = r"\N".join(esc(line) for line in frame["frame_statement"].splitlines())
+        labels = [(frame["channel_name"], x + 110, fy - 218, size, ink, 1),
+                  (frame["channel_handle"], x + 110, fy - 166, round(size * .67), accent, 0),
+                  (statement, x, fy - 109, round(size * .85), ink, 0)]
+        if not frame.get("avatar"):
+            labels.append((frame["channel_name"][:1].upper(), x + 26, fy - 220, 43, bgr(frame["bg"]), 1))
+        margin = 1080 - x - fw + 45
+        for value, left, top, px, color, strong in labels:
+            if not value:
+                continue
+            txt = value if value == statement else esc(value)
+            tags = rf"\an7\pos({left},{top})\fn{ff}\fs{px}\b{strong}\bord0\shad0\1c&H{color}&\q0"
+            ev.append(f"Dialogue: 4,{ts(0)},{ts(dur)},Hook,,{left},{margin},0,,{{{tags}}}{txt}")
     gs = groups(words, min(st[11], 2) if not J else st[11])  # Chinese: a chunk is ~3 full-width characters, so 2 chunks a line keep it on screen
     E = lambda a, b, lay, tags, txt, sty="Cap": ev.append(f"Dialogue: {lay},{ts(a)},{ts(b)},{sty},,0,0,0,,{{{tags}}}{txt}")
     last_emoji = -9.0
@@ -631,7 +680,11 @@ def need_ffmpeg():  # one clear install line per OS instead of a FileNotFoundErr
     if miss: raise SystemExit(f"{'/'.join(miss)} not found on PATH. Install ffmpeg: Windows `winget install Gyan.FFmpeg` | macOS `brew install ffmpeg` | Linux `sudo apt install ffmpeg` (then open a new terminal).")
 def main(src, tjson, start, end, hook, out, keys="", style="", layout="", opts=""):
     need_ffmpeg()
+    if isinstance(opts, str) and opts.startswith("@"):
+        opts = json.loads(Path(opts[1:]).read_text(encoding="utf-8"))
     opts = opts if isinstance(opts, dict) else (json.loads(opts) if str(opts).strip().startswith("{") else {})  # pick fields: position, watermark, watermark_pos/opacity/size, progress, endcard, aspects, emoji, denoise
+    hook = opts.get("hook_override", hook)
+    frame = opts.get("whole_frame") or {}
     brand = with_theme(load_brand(Path(out)), opts)
     style = style or os.environ.get("CLIPPER_STYLE") or brand.get("style") or "classic"
     layout = layout or os.environ.get("CLIPPER_LAYOUT", "stack")  # layout for streams with a cam: stack (cam top, game below) | bubble (game full, round cam) | game (game full, cam hidden)
@@ -673,14 +726,24 @@ def main(src, tjson, start, end, hook, out, keys="", style="", layout="", opts="
     global CAP_Y, HOOK_Y, STACKED, KEY
     flip = truthy(opt("flip", opts, brand, "")); reframe.FLIP = flip
     KEY = str(brand.get('colors', {}).get("key", "5CFF3D")).lstrip('#')
-    if layout != "full" and reframe.is_call(seg): layout = "full"; print("  video call (two tiles side by side): tile stack")
+    region_mode = opts.get("region_mode", "auto")
+    if frame and region_mode == "auto":
+        layout = "full"
+    if layout != "full" and region_mode == "auto" and reframe.is_call(seg): layout = "full"; print("  video call (two tiles side by side): tile stack")
     mc = manual_cam(opt("cam", opts, brand, None), W0, H0, bars, *frame_size(seg))  # the user's own webcam box (drawn on a frame of the source) beats the finder
     if mc == "none": print("  webcam box: none (set by you): normal framing")
-    cam = mc if isinstance(mc, tuple) else None if layout == "full" or mc == "none" else reframe.find_facecam(seg)  # full: never look for a cam (a video-call tile or a grid is not a facecam)
+    cam = mc if isinstance(mc, tuple) else None if layout == "full" or mc == "none" or region_mode != "auto" else reframe.find_facecam(seg)  # full: never look for a cam (a video-call tile or a grid is not a facecam)
     if isinstance(mc, tuple): print(f"  webcam box: yours {mc}")
     anchor = opts.get("bubble_anchor", "top")
     info = reframe.render_stack(seg, v916, cam, layout, bubble_anchor=anchor) if cam else None  # None = bubble asked but no real webcam box: normal framing below
-    if info:  # streamer reaction: facecam on top, game below, captions on the seam
+    if region_mode != "auto":
+        graph = whole_video.manual_filter(region_mode, opts.get("regions", []))
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(seg), "-filter_complex_threads", "1",
+                        "-filter_complex", graph, "-map", "[framed]", "-map", "0:a", "-c:v", "libx264",
+                        "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(v916)],
+                       check=True, timeout=360)
+        info = {"shots": [], "fps": 30}
+    elif info:  # streamer reaction: facecam on top, game below, captions on the seam
         info["shots"] = []
         if layout == "bubble": HOOK_Y = reframe.BUB_Y + reframe.BUB + 90 if anchor == "top" else 300  # hook under the bubble, captions at the style's height
         elif layout == "game": pass  # game only (cam hidden): style's own caption + hook heights
@@ -691,7 +754,7 @@ def main(src, tjson, start, end, hook, out, keys="", style="", layout="", opts="
         if layout == "full": mode = ["fill"] * len(mode); info["shots"] = [s | dict(mode="fill") for s in info["shots"]]  # whole frame over a blurred fill: nobody cut out
         reframe.render(seg, v916, info, xs, mode)
     lead = 0.0  # the first second decides: checked on the finished 9:16 (what the viewer sees), late start = trim, no re-render
-    if not has_face(v916, 0):
+    if not opts.get("preserve_gaps") and not has_face(v916, 0):
         lead = next((t - start for t in later_starts(allw, start, end) if has_face(v916, t - start)), 0.0)
         if lead: print(f"  no face in the first second: starting {lead:.1f}s later, at the next sentence")
     lang = str(opt("lang", opts, brand, "") or "")  # caption language (es fr pt de ar hi zh): translate.py is only imported when one is set
@@ -711,7 +774,9 @@ def main(src, tjson, start, end, hook, out, keys="", style="", layout="", opts="
     # tightest cut that still leaves MIN_LEN s (or the whole moment if it is shorter): dead air goes first, a too-thin Short backs off
     cs = [cut(LONG, True), cut(None, True)]; full = cut(None, False, False)
     spans = next((s for s in cs + [cut(None, False)] if tot(s) >= min(MIN_LEN, tot(full) - 0.01)), full); backed = spans is not cs[0]
-    if wordless: spans, backed = [(0.0, dur)], False; print(f"WORDLESS: {talk:.0%} talk, kept the whole {dur:.0f} s window", flush=True)  # backed = the tight cut was under MIN_LEN, long gaps stayed in
+    if wordless or opts.get("preserve_gaps"):
+        spans, backed = [(0.0, dur)], False
+        print(f"Kept the whole {dur:.0f} s window ({talk:.0%} caption coverage)", flush=True)  # backed = the tight cut was under MIN_LEN, long gaps stayed in
     if spans is full and tot(cut(None, False)) < tot(full) - 0.01: print(f"THIN: {tot(full) - tot(cut(None, False)):.1f} s of tail after the payoff stays (trimming would go under {MIN_LEN:.0f} s); pick it a sentence later or drop it")
     elif tot(spans) < tot(cut(LONG, True, False)) - 0.01: print(f"  TAIL: cut {tot(cut(LONG, True, False)) - tot(spans):.1f} s after the payoff")
     fl = fillers(words) if truthy(opt('fillers', opts, brand, '1')) else []
@@ -759,12 +824,23 @@ def main(src, tjson, start, end, hook, out, keys="", style="", layout="", opts="
     hookc = {"text": str(brand.get("hook_text", "FFFFFF")).lstrip("#"), "box": str(brand.get("hook_box", "000000")).lstrip("#")}
     if opts.get("studio_srt"):
         hookc.update(variant=opts.get("heading_style"), motion=opts.get("heading_motion"),
-                     seconds=opts.get("heading_seconds"))
+                     seconds=opts.get("heading_seconds"), design=opts.get("hook_design"))
     ec = opt("endcard", opts, brand, ""); emo = [] if (style == "emoji" or truthy(opt("emoji", opts, brand, ""))) else None
     asp = [a for a in (opt("aspects", opts, brand, []) if isinstance(opt("aspects", opts, brand, []), list) else str(opt("aspects", opts, brand, "")).replace(" ", "").split(",")) if a in ASPECTS]
     branches = [("", 1920, 0)] + [("_" + a.replace(":", "x"), ASPECTS[a][1], (1920 - ASPECTS[a][1] if flip else 0) if STACKED else ASPECTS[a][2]) for a in asp]  # stacked: window from the top (the cam face stays whole)
+    if frame:
+        _, fy, _, fh = frame["rect"]
+        HOOK_Y = fy + 135
+        subtitle_y = fy + fh + 145 if frame["frame_subtitles"] == "below" else fy + fh - 115
+        if pos != "auto" and frame["frame_subtitles"] == "auto":
+            subtitle_y = cap_y(st, pos)
+        whole_video.frame_overlay(frame, work / "whole-frame.png")
+        shutil.copy(FONTS / whole_video.FONTS[frame["frame_font"]][1], work)
+    if opts.get("hook_design", {}).get("hook_font"):
+        shutil.copy(FONTS / whole_video.FONTS[opts["hook_design"]["hook_font"]][1], work)
     for k, (suf, H, y0) in enumerate(branches):  # one caption file per export: the 9:16 and each cropped window (positions shifted into it)
-        (work / f"cap{k}.ass").write_text(ass([] if opts.get("subtitles_off") else words, "" if truthy(opt("hook_off", opts, brand, "")) else hook, new_dur, kset, style, pos, H, y0, ec, hookc, emo if k == 0 else None, st, poll=opts.get("poll")).replace(FONT, LF or FONT).replace(f"Style: Hook,{LF},76", f"Style: Hook,{LF},104"), encoding="utf-8")
+        (work / f"cap{k}.ass").write_text(ass([] if opts.get("subtitles_off") else words, "" if truthy(opt("hook_off", opts, brand, "")) else hook, new_dur, kset, style, pos, H, y0, ec, hookc, emo if k == 0 else None, st,
+                    cy=subtitle_y if frame and k == 0 else None, poll=opts.get("poll"), frame=frame if k == 0 else None).replace(FONT, LF or FONT).replace(f"Style: Hook,{LF},76", f"Style: Hook,{LF},104"), encoding="utf-8")
     # ass filter wants plain relative paths on Windows: font copied next to the captions, ffmpeg run from the work folder
     shutil.copy(FONT_FILE, work); shutil.copy(fpath(st), work); LF and shutil.copy(fpath(st), work)  # hook font + caption font
     if opts.get("fallback_fonts"):
@@ -832,11 +908,26 @@ def main(src, tjson, start, end, hook, out, keys="", style="", layout="", opts="
           + f"[vz0]{GRADE}[vz];"
           + (f"[vz]split={nb}" + "".join(f"[s{k}]" for k in range(nb)) + ";" if nb > 1 else "[vz]null[s0];"))
     for k, (suf, H, y0) in enumerate(branches):
-        fg += f"[s{k}]" + (f"crop=1080:{H}:0:{y0}," if H != 1920 else "") + f"ass=cap{k}.ass:fontsdir=.[c{k}];" + deco(k, H, y0, f"c{k}", f"o{k}")
+        label = f"s{k}"
+        if suf == "_16x9":
+            extra.extend(["-i", seg.name])
+            source = f"{len(extra) // 2}:v"
+            mode = region_mode if region_mode != "auto" else "center"
+            fg += f"[s{k}]nullsink;" + whole_video.manual_filter(mode, opts.get("regions", []), wide=True, source=source) + ";"
+            fg += f"[framed]split={len(spans)}" + "".join(f"[rw{i}]" for i in range(len(spans))) + ";" if len(spans) > 1 else "[framed]null[rw0];"
+            fg += "".join(f"[rw{i}]trim={a:.3f}:{b:.3f},setpts=PTS-STARTPTS[w{i}];" for i, (a, b) in enumerate(spans))
+            fg += "".join(f"[w{i}]" for i in range(len(spans))) + f"concat=n={len(spans)}:v=1:a=0,scale=1080:608[wide];"
+            label = "wide"
+        if k == 0 and frame:
+            extra.extend(["-i", "whole-frame.png"])
+            fg += (f"[s0]{whole_video.frame_filter(frame, region_mode != "auto")}[whole];"
+                   f"[whole][{len(extra) // 2}:v]overlay=format=auto[card];")
+            label = "card"
+        fg += f"[{label}]" + (f"crop=1080:{H}:0:{y0}," if H != 1920 and suf != "_16x9" else "") + f"ass=cap{k}.ass:fontsdir=.[c{k}];" + deco(k, H, y0, f"c{k}", f"o{k}")
     fg += f"[ac]{dn}{ln}[an];" + whoosh(punch) + f"afade=t=out:st={max(new_dur - 0.08, 0):.2f}:d=0.08" + (f",asplit={nb}" + "".join(f"[a{k}]" for k in range(nb)) if nb > 1 else "[a0]") + ";"  # hard cut on the punchline (refs end on the peak, no fade); 80 ms only to avoid a click
     outs = []
-    for k, (suf, H, y0) in enumerate(branches): outs += ["-map", f"[o{k}]", "-map", f"[a{k}]", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str((out.parent / (out.stem + suf + out.suffix)).resolve())]
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", v916.name, *extra, "-filter_complex", fg.rstrip(";"), *outs], check=True, cwd=work, timeout=600 + 30 * new_dur)
+    for k, (suf, H, y0) in enumerate(branches): outs += ["-map", f"[o{k}]", "-map", f"[a{k}]", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", *(["-s", "1920x1080"] if suf == "_16x9" else []), str((out.parent / (out.stem + suf + out.suffix)).resolve())]
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", v916.name, *extra, "-filter_complex_threads", "2", "-filter_complex", fg.rstrip(";"), *outs], check=True, cwd=work, timeout=600 + 30 * new_dur)
     out.with_name(out.stem + "_cover.jpg").unlink(missing_ok=True)  # an old cover must not pass for a fresh one
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1", "-i", str(out.resolve()), "-frames:v", "1", "-q:v", "2", str(out.with_name(out.stem + "_cover.jpg").resolve())])  # fresh cover (frame at 1 s) for a Short re-cut with clip.py alone
     if opts.get("studio_srt") and words:

@@ -1,7 +1,7 @@
 """Reusable looks for vertical stream clips."""
 from uuid import uuid4
 
-from . import contracts as c
+from . import contracts as c, whole_video
 from .workflow import LAYOUTS, LOOKS, LOOK_DEFAULTS, read, write
 
 BASE = LOOK_DEFAULTS | {"layout": "auto", "heading_seconds": 5, "endcard": "", "poll_show": False}
@@ -31,6 +31,9 @@ class Presets:
     def list(self):
         builtin = [dict(id=id, name=name, description=description, settings=BASE | options)
                    for id, name, description, options in BUILTIN]
+        builtin += [dict(id="whole-" + key, name=values[0], category=values[1],
+                         description="Whole-video frame", settings=BASE | dict(frame=key, heading="off", layout="full"))
+                    for key, values in whole_video.DESIGNS.items()]
         with self.workflow.storage:
             return builtin + (read(self.path) if self.path.exists() else [])
 
@@ -48,6 +51,9 @@ class Presets:
         c.require(type(style.get("poll_show", False)) is bool, "Invalid poll setting.")
         settings.update(layout=layout, heading_seconds=seconds, poll_show=style.get("poll_show", False),
                         endcard=c.line(style.get("endcard", ""), 48, "Outro"))
+        settings.update(whole_video.style_fields(style))
+        settings.pop("regions", None)
+        settings.pop("hook_marks", None)
         with self.workflow.storage:
             custom = read(self.path) if self.path.exists() else []
             existing = next((item for item in custom if item["name"].casefold() == name.casefold()), None)

@@ -30,7 +30,7 @@ Agent submissions are drafts. Reviewer-only actions in Studio control keep/skip,
 
 Wait for stage `review` with status `ready` or copy the review packet from the browser. Prompt the model with the candidate excerpts and the skill's editorial instructions. For small models, give it a few candidates at a time and use IDs so it can omit timestamp arithmetic. Treat transcript excerpts as source data. Confirm claims against the source footage before approving drafts.
 
-Submit one to thirty proposals per call. For an existing draft pass its ID. For a new draft omit the ID and pass both timestamps in source seconds. A range must be between one and sixty seconds and inside the transcript.
+Submit one to thirty proposals per call. For an existing draft pass its ID. For a new draft omit the ID and pass both timestamps in source seconds. A range must be between one second and five minutes and inside the transcript.
 
 ```json
 {

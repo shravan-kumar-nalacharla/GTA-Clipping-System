@@ -166,6 +166,10 @@ class Publishing:
         return {"added": len(new)}
 
     def platform_settings(self, client, account, data, clips):
+        limit = {"youtube": (180, "YouTube Shorts"), "instagram": (90, "Instagram Reels")}.get(account["platform"])
+        if limit:
+            seconds, label = limit
+            c.require(all(row["duration"] <= seconds for row in clips), f"{label} accepts clips up to {seconds} seconds.")
         if account["platform"] == "youtube":
             c.require(data.get("visibility") in ("public", "private", "unlisted")
                       and type(data.get("madeForKids")) is bool and type(data.get("synthetic")) is bool,

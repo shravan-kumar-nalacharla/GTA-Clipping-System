@@ -17,10 +17,11 @@ from .languages import INDIC, MODES, WHISPER
 from .workflow import LAYOUTS, LOOKS, LOOK_DEFAULTS, MODELS, Workflow
 from .publishing import Publishing
 from .presets import Presets
+from .whole_video import frame_metadata, FONT_NAMES, REGIONS, BOXES, PANELS, WIDE_PANELS, STYLE_DEFAULTS
 from .zernio import Rejected
 
 STATIC = {"/": "index.html", "/studio.js": "studio.js", "/studio.css": "studio.css",
-          "/desk.css": "desk.css", "/publishing.js": "publishing.js"}
+          "/desk.css": "desk.css", "/publishing.js": "publishing.js", "/whole-video.js": "whole-video.js"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -138,7 +139,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/v1":
             return self.reply(200, dict(version=c.VERSION, whisper=WHISPER, import_languages=INDIC, modes=MODES,
                                         models=MODELS, layouts=LAYOUTS, looks=LOOKS, look_defaults=LOOK_DEFAULTS, ffmpeg=bool(shutil.which("ffmpeg")),
-                                        skills=workflow.skills_list()))
+                                        frames=frame_metadata(), fonts=FONT_NAMES, region_modes=REGIONS, boxes=BOXES,
+                                        panels=PANELS, wide_panels=WIDE_PANELS, style_defaults=STYLE_DEFAULTS, skills=workflow.skills_list()))
         if path == "/api/v1/runs":
             return self.reply(201, workflow.create(data)) if posting else self.reply(200, workflow.list())
         if path == "/api/v1/templates":
@@ -164,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
                     start = float(query.get("start", [item["start"]])[0])
                     end = float(query.get("end", [item["end"]])[0])
                     mode = query.get("mode", [item["mode"]])[0]
-                    return self.reply(200, workflow.words(run_id, start, end, mode, item["corrections"]))
+                    return self.reply(200, workflow.words(run_id, start, end, mode, item["corrections"], item))
                 if action == "preview":
                     if posting:
                         return self.reply(200, {"key": workflow.preview(run_id, data)})

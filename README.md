@@ -33,10 +33,12 @@ Studio opens at [127.0.0.1:8770](http://127.0.0.1:8770). Pass a folder to use a 
 1. **Source and transcript.** Paste a supported video/VOD URL or use an absolute path to a local video. Choose Auto for mixed speech, or select a spoken language. Import timed text to reuse a Clipper transcript or use an external transcription provider.
 2. **Candidates.** Studio ranks passages using available stream signals, transcript patterns and optional skill terms. The timeline shows where each draft belongs. You can also add a range manually.
 3. **Review.** Preview the source, adjust the range, hook or framing, and correct captions word by word. Keep or skip each draft. Skipped and pending drafts stay outside the render.
-4. **Edit and render.** Scrub a vertical preview, set your in/out points, and tune opening titles, title motion, captions and framing. Start with a gameplay, facecam stack, round corner cam, audience poll or follow outro template. Save your own looks for reuse. Render kept drafts and review the quality report.
+4. **Edit and render.** Scrub a vertical preview, set your in/out points, and tune opening titles, title motion, captions and framing. Choose a clip look or one of 13 whole-video designs, including YouTube Shorts Banner, light and dark social posts, podcast, broadcast and tech. Whole-video designs take a profile avatar, name, handle, statement, verification badge, font, corner radius and subtitle placement. Save looks for reuse. Render kept drafts and review the quality report.
 5. **Release.** Approve finished clips. Schedule them in Publishing or download a ZIP with the video, cover, post text and timed SRT where available.
 
 Projects, choices and outputs live in `<workspace>/studio-runs/`. Existing Clipper projects can use their `clips/src/*.json` files as transcript inputs. Source paths must remain accessible for preview and render. Studio handles media jobs one at a time on each installation.
+
+In the editor, **Framing** has editable Solo, Centered, Duo and Trio source regions, timeline zoom and optional 16:9 output. Manual drafts can run up to five minutes, with shorter limits for some publishing destinations. **Heading** has multiline text, selected-text formatting, an emoji picker, and font and banner controls. **Captions** accepts a clip-relative SRT file. Editing an SRT import uses the selected in-point as its time origin.
 
 ## Publish with Zernio
 

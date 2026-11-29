@@ -95,7 +95,7 @@ class StudioTests(TestCase):
             self.addCleanup(workflow.workers.shutdown)
             templates = Presets(workflow)
             defaults = templates.list()
-            self.assertEqual(len(defaults), 6)
+            self.assertEqual(len(defaults), 19)
             poll = next(item["settings"] for item in defaults if item["id"] == "audience-poll")
             custom = templates.put({"name": "Live streams", "settings": poll | {"poll_question": "Do not save this"}})
             self.assertTrue(custom["settings"]["poll_show"])

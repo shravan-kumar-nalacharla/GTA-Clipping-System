@@ -67,10 +67,10 @@ def words(pick, base, rj):
             return out
     return None
 
-def check(p, pick=None, base=()):
+def check(p, pick=None, base=(), max_duration=T["dur"][1]):
     p = Path(p); fail, warn, m = [], [], {}
     d = m["duration"] = round(duration(p), 1)
-    if not T["dur"][0] <= d <= T["dur"][1]: fail.append(f"duration {d}s")
+    if not T["dur"][0] <= d <= max_duration: fail.append(f"duration {d}s")
     elif d > T["dur_warn"]: warn.append(f"long {d}s")
     L = m["lufs"] = lufs(p)
     if L is None or abs(L + 14) > T["lufs"]: fail.append(f"loudness {L} LUFS")
@@ -118,7 +118,7 @@ def check(p, pick=None, base=()):
     elif len(rms) and rms[:4].max() < -35: warn.append("silent first second")
     return dict(file=p.name, status="FAIL" if fail else "WARN" if warn else "PASS", fail=fail, warn=warn, **m)
 
-def run(paths, picks_file=None, json_out=None, quiet=False):
+def run(paths, picks_file=None, json_out=None, quiet=False, max_duration=T["dur"][1]):
     picks, base = {}, ()
     if picks_file:
         pf = Path(picks_file); base = (pf.parent.parent, pf.parent)
@@ -128,7 +128,7 @@ def run(paths, picks_file=None, json_out=None, quiet=False):
     for f in files:
         pk = picks.get(re.sub(r"^\d+_", "", f.stem))
         pk = pk if pk and "start" in pk and not pk.get("parts") else None  # a multi-part Short has no single time range: picture + audio checks only
-        try: r = check(f, pk, base)
+        try: r = check(f, pk, base, max_duration)
         except Exception as x: r = dict(file=f.name, status="FAIL", fail=[f"unreadable file ({str(x)[:80]})"], warn=[])  # a broken file must not stop the other checks
         res.append(r)
         if not quiet: print(f"{r['status']:5} {f.name:34} {'; '.join(r['fail'] + r['warn']) or 'ok'}", flush=True)
@@ -152,5 +152,5 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if "--selftest" in a: selftest(); sys.exit()
     opt = lambda k: a[a.index(k) + 1] if k in a else None
-    paths = [x for i, x in enumerate(a) if not x.startswith("--") and (i == 0 or a[i - 1] not in ("--picks", "--json"))]
-    run(paths, opt("--picks"), opt("--json"))
+    paths = [x for i, x in enumerate(a) if not x.startswith("--") and (i == 0 or a[i - 1] not in ("--picks", "--json", "--max-duration"))]
+    run(paths, opt("--picks"), opt("--json"), max_duration=int(opt("--max-duration") or T["dur"][1]))

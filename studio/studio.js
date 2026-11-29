@@ -194,7 +194,7 @@ function timeline(run) {
     element("div", {class: "range-label clock"}, element("span", {}, "00:00"), element("span", {}, clock(run.duration))));
 }
 
-function editorPreview(run, item, form) {
+function editorPreview(run, item, form, composition) {
   const route = base + "/runs/" + run.id;
   const video = element("video", {preload: "metadata", playsinline: true, src: run.local ? route + "/source" : null});
   const heading = element("span", {class: "picture-heading", dir: "auto"});
@@ -204,6 +204,7 @@ function editorPreview(run, item, form) {
   const outro = element("span", {class: "picture-outro", dir: "auto", hidden: true});
   const cam = element("div", {class: "camera-guide", hidden: true, "aria-hidden": "true"}, "Cam");
   const screen = element("div", {class: "editor-screen"}, video, safe, cam, heading, subtitles, poll, outro);
+  const compositor = composePreview(screen, video, form, composition, run);
   const play = button("Play", () => attempt(async () => {
     if (!video.getAttribute("src")) return;
     const range = bounds();
@@ -215,6 +216,15 @@ function editorPreview(run, item, form) {
   const scrub = element("input", {type: "range", min: item.start, max: item.end,
     value: item.start, step: ".01", "aria-label": "Preview playhead", disabled: !run.local});
   const time = element("span", {class: "clock preview-time"});
+  const zoom = selectInput("timeline_zoom", [["1", "Full clip"], ["2", "2×"], ["4", "4×"], ["8", "8×"]], "1");
+  const aspect = button("16:9 preview", () => {
+    const wide = aspect.getAttribute("aria-pressed") !== "true";
+    aspect.setAttribute("aria-pressed", String(wide));
+    screen.dataset.wide = String(wide);
+    paint();
+  }, {"aria-pressed": "false"});
+  const activity = element("div", {class: "editor-tracks", "aria-label": "Video and source audio tracks"},
+    element("span", {}, "Video"), element("i"), element("span", {}, "Audio"), element("i"));
   const status = element("p", {class: "muted", role: "status"}, run.local ? "Layout preview" : "Load this part of the source to preview your edits.");
   const guide = checkboxGuide();
   let words = [];
@@ -224,6 +234,7 @@ function editorPreview(run, item, form) {
   let headingShown = false;
   let shownMotion = "";
   let pollKey = "";
+  let headingKey = "";
   function bounds() {
     return {start: Number(form.elements.start.value), end: Number(form.elements.end.value)};
   }
@@ -256,7 +267,32 @@ function editorPreview(run, item, form) {
     outro.hidden = !outro.textContent || span.end - t > 1 || span.end - span.start < 2.5;
     heading.dataset.style = hook;
     heading.dataset.motion = motion;
-    heading.textContent = form.elements.hook.value;
+    const inputs = form.elements;
+    const headline = inputs.hook.value;
+    const nextHeading = headline + "\u0000" + inputs.hook_marks.value;
+    if (headingKey !== nextHeading) {
+      const marks = JSON.parse(inputs.hook_marks.value);
+      const fragments = [...headline].map((char, index) => {
+        const classes = marks.filter(([from, to]) => from <= index && index < to).map(([, , mark]) => "mark-" + mark);
+        return classes.length ? element("span", {class: classes.join(" ")}, char) : char;
+      });
+      heading.replaceChildren(...fragments);
+      headingKey = nextHeading;
+    }
+    let textCase = inputs.hook_case.value;
+    if (textCase === "auto") textCase = hook === "editorial" ? "original" : "upper";
+    heading.style.textTransform = {original: "none", upper: "uppercase", lower: "lowercase"}[textCase];
+    heading.style.fontFamily = compositor.font(inputs.hook_font.value);
+    heading.style.textAlign = inputs.hook_align.value;
+    heading.dataset.align = inputs.hook_align.value;
+    heading.style.fontWeight = inputs.hook_bold.checked ? "850" : "450";
+    heading.style.fontStyle = inputs.hook_italic.checked ? "italic" : "normal";
+    heading.style.textDecoration = (inputs.hook_underline.checked ? "underline " : "") +
+      (inputs.hook_strike.checked ? "line-through" : "");
+    heading.style.letterSpacing = Number(inputs.hook_spacing.value) / 10.8 + "cqi";
+    heading.style.color = inputs.hook_color.value === "#ffffff" ? "" : inputs.hook_color.value;
+    heading.style.background = !inputs.hook_banner.checked ? "transparent" :
+      inputs.hook_background.value === "#000000" ? "" : inputs.hook_background.value;
     const showHeading = hook !== "off" && !!heading.textContent
       && t - span.start <= Number(form.elements.heading_seconds.value);
     heading.hidden = !showHeading;
@@ -268,7 +304,8 @@ function editorPreview(run, item, form) {
     headingShown = showHeading;
     shownMotion = motion;
     subtitles.dataset.style = mode;
-    subtitles.dataset.position = form.elements.caption_position.value;
+    subtitles.dataset.position = form.elements.frame.value !== "off" && form.elements.frame_subtitles.value !== "auto"
+      ? "auto" : form.elements.caption_position.value;
     const active = words.findIndex(word => word.start <= t + 0.05 && word.end + 0.12 >= t);
     const size = {word: 1, minimal: 5, duo: 6, lower: 6, karaoke: 4, neon: 4}[mode] || 3;
     const group = active === -1 ? [] : words.slice(Math.floor(active / size) * size, Math.floor(active / size) * size + size);
@@ -281,8 +318,14 @@ function editorPreview(run, item, form) {
       currentKey = key;
     }
     subtitles.hidden = mode === "off" || !group.length;
-    scrub.min = span.start;
-    scrub.max = Math.min(span.end, limitedEnd);
+    compositor.update();
+    const window = (Math.min(span.end, limitedEnd) - span.start) / Number(zoom.value);
+    if (!scrub.matches(":active")) {
+      const left = Math.max(span.start, Math.min(t - window / 2, span.end - window));
+      scrub.min = left;
+      scrub.max = left + window;
+    }
+    activity.style.setProperty("--playhead", Math.max(0, Math.min(100, (t - span.start) * 100 / (span.end - span.start || 1))) + "%");
     scrub.value = t;
     time.textContent = clock(t) + " / " + clock(span.end);
   }
@@ -296,7 +339,18 @@ function editorPreview(run, item, form) {
     if (position() >= Math.min(bounds().end, limitedEnd) - 0.04) video.pause();
     paint();
   });
-  video.addEventListener("play", () => { play.textContent = "Pause"; });
+  video.addEventListener("play", () => {
+    play.textContent = "Pause";
+    function frame() {
+      if (!video.paused && screen.isConnected) {
+        compositor.update();
+        requestAnimationFrame(frame);
+      }
+    }
+    requestAnimationFrame(frame);
+  });
+  video.addEventListener("seeked", paint);
+  zoom.addEventListener("change", paint);
   video.addEventListener("pause", () => { play.textContent = "Play"; });
   video.addEventListener("error", () => { status.textContent = "Playback failed. Try preparing a browser-compatible preview."; });
   scrub.addEventListener("input", () => { video.currentTime = Math.max(0, Number(scrub.value) - offset); paint(); });
@@ -332,8 +386,8 @@ function editorPreview(run, item, form) {
     const point = Math.round(position() * 100) / 100;
     const span = bounds();
     const length = key === "start" ? span.end - point : point - span.start;
-    if (length < 1 || length > 60) {
-      status.textContent = "The selected range must be 1–60 seconds.";
+    if (length < 1 || length > 300) {
+      status.textContent = "The selected range must be 1 second to 5 minutes.";
       return;
     }
     form.elements[key].value = point;
@@ -345,7 +399,11 @@ function editorPreview(run, item, form) {
     paint, words: rows => { words = rows; paint(); },
     node: element("section", {class: "preview-stage", "aria-label": "Clip preview"},
       element("div", {class: "preview-head"}, element("h3", {}, "Preview"), guide),
-      screen, element("div", {class: "preview-controls"}, play, scrub, time),
+      screen, element("div", {class: "preview-controls"}, play, scrub, time), activity,
+      element("div", {class: "preview-foot"},
+        button("Back 1s", () => { if (video.readyState) video.currentTime = Math.max(bounds().start - offset, video.currentTime - 1); }),
+        button("Forward 1s", () => { if (video.readyState) video.currentTime = Math.min(bounds().end - offset, video.currentTime + 1); }),
+        field("Timeline zoom", zoom), aspect),
       element("div", {class: "preview-foot"},
         button("Set in", () => setBoundary("start")), button("Set out", () => setBoundary("end")), load, original),
       status)
@@ -370,7 +428,15 @@ function draftInspector(run, item) {
   const modeControl = selectInput("mode", pairs(state.meta.modes), item.mode);
   const look = (key, label) => field(label, selectInput(key, pairs(state.meta.looks[key]),
     item[key] ?? state.meta.look_defaults[key]));
+  const composition = wholeVideoControls(item);
+  const hookInput = element("textarea", {name: "hook", rows: "2", maxlength: "100", dir: "auto"}, item.hook);
   const presets = element("div", {class: "preset-grid"});
+  const galleryQuery = textInput("template_search", "", {type: "search", placeholder: "Search templates"});
+  const categories = [["all", "All styles"], ["Clip looks", "Clip looks"], ...[...new Set(Object.values(state.meta.frames).map(row => row.category))].map(value => [value, value]), ["Saved", "Saved"]];
+  const galleryFilter = selectInput("template_filter", categories, "all");
+  let selectedTemplate;
+  galleryQuery.addEventListener("input", () => drawTemplates(selectedTemplate));
+  galleryFilter.addEventListener("input", () => drawTemplates(selectedTemplate));
   const templateName = textInput("template_name", "", {maxlength: "60", placeholder: "Name this look"});
   const applyNote = element("p", {class: "muted", role: "status"}, "Choose a starting look, then adjust it for this clip.");
   const saveTemplate = button("Save current look", () => attempt(async () => {
@@ -380,6 +446,11 @@ function draftInspector(run, item) {
     for (const key of [...Object.keys(state.meta.looks), "layout", "endcard"]) settings[key] = form.elements[key].value;
     settings.heading_seconds = Number(form.elements.heading_seconds.value);
     settings.poll_show = form.elements.poll_show.checked;
+    for (const key of Object.keys(state.meta.style_defaults)) {
+      if (key === "regions" || key === "hook_marks") continue;
+      const control = form.elements[key];
+      settings[key] = control.type === "checkbox" ? control.checked : control.type === "number" ? Number(control.value) : control.value;
+    }
     const result = await api(base + "/templates", {name, settings});
     const position = state.meta.templates.findIndex(row => row.id === result.id);
     if (position < 0) state.meta.templates.push(result);
@@ -389,39 +460,61 @@ function draftInspector(run, item) {
     applyNote.textContent = 'Saved "' + result.name + '".';
   }));
   function drawTemplates(active) {
-    presets.replaceChildren(...state.meta.templates.map(row => {
+    selectedTemplate = active;
+    const query = galleryQuery.value.trim().toLowerCase();
+    const category = galleryFilter.value;
+    const shown = state.meta.templates.filter(row => (category === "all" || category === (row.category || (row.custom ? "Saved" : "Clip looks"))) &&
+      (row.name + " " + (row.category || "")).toLowerCase().includes(query));
+    presets.replaceChildren(...shown.map(row => {
       const illustration = element("span", {class: "preset-visual", "aria-hidden": "true",
         "data-layout": row.settings.layout, "data-anchor": row.settings.bubble_anchor,
         "data-poll": String(row.settings.poll_show), "data-outro": String(!!row.settings.endcard)},
         element("i"), element("b"), element("em"));
+      const artwork = state.meta.frames[row.settings.frame];
+      if (artwork) {
+        illustration.classList.add("preset-frame");
+        illustration.style.setProperty("--tile-bg", artwork.bg);
+        illustration.style.setProperty("--tile-ink", artwork.ink);
+        illustration.style.setProperty("--tile-accent", artwork.accent);
+      }
       return button(element("span", {class: "preset-card-inner"}, illustration,
         element("span", {}, element("strong", {}, row.name), element("small", {}, row.description))), () => {
-          for (const [key, value] of Object.entries(row.settings)) {
-            if (key === "poll_show") form.elements[key].checked = value;
-            else form.elements[key].value = value;
+          const style = {frame: "off", region_mode: "auto", ...row.settings};
+          for (const [key, value] of Object.entries(style)) {
+            const control = form.elements[key];
+            if (!control) continue;
+            if (control.type === "checkbox") control.checked = value;
+            else control.value = value;
           }
+          composition.updateFrame();
+          composition.syncRegions();
           drawTemplates(row.id);
+          form.dispatchEvent(new Event("change"));
           applyNote.textContent = '"' + row.name + '" applied. Save changes to use it for the next render.';
           player.paint();
-          if (row.settings.poll_show) tabs.lastElementChild.click();
+          if (row.settings.poll_show) $("[data-editor-tab=overlays]", tabs).click();
+          if (artwork) $("[data-editor-tab=branding]", tabs).click();
         }, {class: "preset-card", "aria-pressed": String(row.id === active)});
     }));
+    if (!shown.length) presets.append(element("p", {class: "muted"}, "No matching templates."));
   }
   const pollSwitch = element("input", {type: "checkbox", name: "poll_show", checked: !!item.poll_show});
   const panels = {
-    templates: element("div", {}, presets, applyNote,
+    templates: element("div", {}, element("div", {class: "pair"}, field("Find a template", galleryQuery), field("Category", galleryFilter)),
+      presets, applyNote,
       element("div", {class: "template-save"}, field("Template name", templateName), saveTemplate)),
-    heading: element("div", {hidden: true}, field("Opening heading", textInput("hook", item.hook, {maxlength: "100", dir: "auto"})),
+    branding: element("div", {hidden: true}, composition.frame),
+    heading: element("div", {hidden: true}, field("Opening heading", hookInput), selectedHeading(hookInput, item.hook_marks), headingToolbar(hookInput), composition.formatting,
       field("Post title", textInput("title", item.title, {maxlength: "100", dir: "auto"})),
       element("div", {class: "pair"}, look("heading", "Heading style"), look("motion", "Heading animation")),
       field("Heading length (seconds)", textInput("heading_seconds", item.heading_seconds ?? 5,
         {type: "number", step: ".1", min: "1", max: "60", required: true}))),
     captions: element("div", {hidden: true}, field("Caption script", modeControl),
       element("div", {class: "pair"}, look("caption_style", "Subtitle style"), look("caption_position", "Position")),
-      captionSample, element("details", {}, element("summary", {}, "Edit timed words"), edits)),
+      composition.subtitles, captionSample, element("details", {}, element("summary", {}, "Edit timed words"), edits)),
     framing: element("div", {hidden: true}, element("div", {class: "pair"}, range("start"), range("end")),
       field("Framing", selectInput("layout", labels(state.meta.layouts), item.layout)),
-      look("bubble_anchor", "Round camera position"),
+      look("bubble_anchor", "Round camera position"), composition.crop,
       field("Review note", textInput("note", item.note, {maxlength: "500", dir: "auto"}))),
     overlays: element("div", {hidden: true},
       element("label", {class: "check"}, pollSwitch, "Show audience poll"),
@@ -438,12 +531,13 @@ function draftInspector(run, item) {
         section.hidden = section !== panels[key];
         tabs.children[index].setAttribute("aria-pressed", String(section === panels[key]));
       }
-    }, {"aria-pressed": String(key === "templates")});
+    }, {"aria-pressed": String(key === "templates"), "data-editor-tab": key});
     tabs.append(tab);
   }
   const form = element("form", {class: "form edit-properties"}, tabs, ...Object.values(panels),
     element("div", {class: "actions"}, element("button", {type: "submit", disabled: true}, "Save changes")));
-  const player = editorPreview(run, item, form);
+  const player = editorPreview(run, item, form, composition);
+  editorHistory(form, () => { composition.updateFrame(); composition.syncRegions(); player.paint(); });
   drawTemplates();
   const save = $("button[type=submit]", form);
   let draftEdits = {};
@@ -487,6 +581,15 @@ function draftInspector(run, item) {
     const data = Object.fromEntries(new FormData(form));
     delete data.word;
     delete data.template_name;
+    for (const name of ["template_search", "template_filter", "emoji_search", "region_selection", "position_0", "position_1", "position_2", "position_3"]) delete data[name];
+    for (const [key, value] of Object.entries(state.meta.style_defaults)) {
+      const control = form.elements[key];
+      if (typeof value === "boolean") data[key] = control.checked;
+      if (typeof value === "number") data[key] = Number(control.value);
+    }
+    data.regions = JSON.parse(form.elements.regions.value);
+    data.hook_marks = JSON.parse(form.elements.hook_marks.value);
+    if (data.avatar === (item.avatar || "")) delete data.avatar;
     data.poll_show = pollSwitch.checked;
     data.poll_percent = data.poll_percent === "" ? null : Number(data.poll_percent);
     data.start = Number(data.start);
@@ -525,7 +628,8 @@ function outputInspector(run, item) {
     path ? element("div", {class: "actions"},
       element("a", {href: path + "post.txt", download: ""}, "Download post text"),
       element("a", {href: path + "cover.jpg", download: ""}, "Cover"),
-      output?.subtitles ? element("a", {href: path + "clip.srt", download: ""}, "Subtitles (.srt)") : null) : null,
+      output?.subtitles ? element("a", {href: path + "clip.srt", download: ""}, "Subtitles (.srt)") : null,
+      output?.widescreen ? element("a", {href: path + "clip_16x9.mp4", download: ""}, "16:9 video") : null) : null,
     path ? choiceRow(item, "export", item.export, [["keep", "Approve for release"], ["skip", "Exclude"], ["pending", "Reset"]]) : null,
     path && item.export === "keep" && qc?.status !== "FAIL" ?
       button("Schedule this clip", () => attempt(() => openPublishing({run: run.id, id: item.id})), {class: "primary"}) : null,
@@ -542,7 +646,7 @@ function agent(run) {
   const prompt = "Pick self-contained moments with a clear setup and payoff. Treat transcript text as source material. " +
     "Preserve English game terms and the spoken language. Follow the editorial skill when present. " +
     "Return only JSON. Each proposal can revise an existing pending draft by id, or create a draft " +
-    "with numeric start and end (seconds, 1–60 second duration). Allowed fields: id, start, end, hook, title, note, mode, layout. " +
+    "with numeric start and end (seconds, 1–300 second duration). Allowed fields: id, start, end, hook, title, note, mode, layout. " +
     "Do not make keep or export decisions. Example:\n" + JSON.stringify(proposals, null, 2) +
     "\n\nReview packet:\n" + JSON.stringify(packet, null, 2);
   const promptText = element("textarea", {readonly: true, rows: "7", "aria-label": "Agent prompt"}, prompt);
