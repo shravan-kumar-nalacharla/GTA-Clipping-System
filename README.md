@@ -2,6 +2,32 @@
 
 A local video editor for turning videos and VODs into captioned 9:16 clips. Follow the project from source and transcript through the candidate timeline, draft review, rendering, quality checks and export.
 
+## Copy-paste prompt for coding agents
+
+Copy this block into OpenCode or your preferred coding agent. Fill in your video and clip count. Leave optional fields blank to use the defaults.
+
+```text
+Use GTA Clipping System to turn my source video into finished short clips.
+
+Repository link: [https://github.com/shravan-kumar-nalacharla/GTA-Clipping-System]
+YouTube video link or local video path: [PASTE HERE]
+How many clips do you want?: [10]
+Source language: [Auto-detect / English / Hindi / Telugu / mixed / other]
+Caption style: [Original script / Romanized / Hinglish / Tenglish]
+Moments to look for: [Optional. Example: funny reactions or intense gameplay]
+Moments to skip: [Optional. Example: sponsor reads or loading screens]
+Clip length: [Optional. Example: 15–35 seconds]
+Output folder: [Optional. Default: use the repository’s standard output folder]
+
+Clone or open the repository. Read its README and SKILL.md and follow its clipping workflow. If using Studio, follow AGENTS-API.md and use Studio’s review workflow to keep or skip drafts. Generate the clips and report the output paths.
+
+Pick distinct moments that make sense on their own and have a clear payoff. Aim for the requested count. If the source has fewer strong moments, report how many you found.
+
+Render vertical 9:16 clips. Keep each opening heading small, on one line, and around 4–5 words. On facecam-and-gameplay clips, place it at the divider with room for subtitles below. Keep captions faithful to the speaker, including mixed-language phrases and English game terms.
+
+Keep the exports local for review. Include the source timestamps, a short title for each clip, and the paths to the rendered files.
+```
+
 ## Get started
 
 Install Python 3.12 and FFmpeg with `ffprobe` and libass. Run these commands from the repository.
